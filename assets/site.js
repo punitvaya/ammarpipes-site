@@ -37,7 +37,7 @@ if(!reduce&&matchMedia('(hover:hover) and (pointer:fine)').matches)
 // site-wide background: looping Blender render of a pipe rack, added after load so it never delays first paint
 addEventListener('load',function(){var still=reduce||(navigator.connection&&navigator.connection.saveData);
   (window.requestIdleCallback||setTimeout)(function(){var v=d.createElement(still?'img':'video');v.id='bg';v.setAttribute('aria-hidden','true');
-    if(still){v.src='/ammarpipes-site/assets/bg/rack.webp?v=3';v.alt=''}else{v.muted=v.loop=v.playsInline=v.autoplay=true;v.setAttribute('muted','');v.setAttribute('playsinline','');v.poster='/ammarpipes-site/assets/bg/rack.webp?v=3';v.src='/ammarpipes-site/assets/bg/rack.mp4?v=3'}
+    if(still){v.src='/ammarpipes-site/assets/bg/rack.webp?v=4';v.alt=''}else{v.muted=v.loop=v.playsInline=v.autoplay=true;v.setAttribute('muted','');v.setAttribute('playsinline','');v.poster='/ammarpipes-site/assets/bg/rack.webp?v=4';v.src='/ammarpipes-site/assets/bg/rack.mp4?v=4'}
     d.body.insertBefore(v,d.body.firstChild);h.classList.add('bgv')},{timeout:1500})});
 // contact form status + WhatsApp send
 var q=location.search;
