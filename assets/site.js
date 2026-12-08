@@ -39,17 +39,23 @@ if(!reduce&&matchMedia('(hover:hover) and (pointer:fine)').matches)
 addEventListener('load',function(){var still=reduce||(navigator.connection&&navigator.connection.saveData);
   (window.requestIdleCallback||setTimeout)(function(){var v=d.createElement(still?'img':'video');v.id='bg';v.setAttribute('aria-hidden','true');
     d.body.insertBefore(v,d.body.firstChild);h.classList.add('bgv');
-    if(still){v.src='/ammarpipes-site/assets/bg/scroll.webp?v=1';v.alt='';return}
-    v.muted=v.playsInline=true;v.setAttribute('muted','');v.setAttribute('playsinline','');v.preload='auto';v.poster='/ammarpipes-site/assets/bg/scroll.webp?v=1';
-    var cur=0,goal=0,run=false;
-    function target(){var m=d.documentElement.scrollHeight-innerHeight;goal=m>0?Math.min(scrollY/m,1)*(v.duration-.05):0}
-    function tick(){cur+=(goal-cur)*.14;if(Math.abs(goal-cur)<.004)cur=goal;
-      if(!v.seeking&&Math.abs(v.currentTime-cur)>.015)v.currentTime=cur;
-      if(cur!==goal)requestAnimationFrame(tick);else run=false}
-    function go(){if(!v.duration)return;target();if(!run){run=true;requestAnimationFrame(tick)}}
+    if(still){v.src='/ammarpipes-site/assets/bg/scroll.webp?v=2';v.alt='';return}
+    v.muted=v.playsInline=true;v.setAttribute('muted','');v.setAttribute('playsinline','');v.preload='auto';v.poster='/ammarpipes-site/assets/bg/scroll.webp?v=2';
+    // scroll drives the camera; when the page is idle the worker keeps working: the video plays forward and back
+    // over one spanner stroke (rest frames every 16 at 24 fps, full pull 8 frames later) next to the scroll point
+    var F=24,ST=16/F,HALF=8/F,PER=1.8,cur=0,goal=0,last=0,idle=null;
+    function target(){var m=d.documentElement.scrollHeight-innerHeight;goal=m>0?Math.min(scrollY/m,1)*(v.duration-HALF-.05):0}
+    function tick(now){if(d.hidden){requestAnimationFrame(tick);return}
+      if(now-last<220||(!idle&&Math.abs(goal-cur)>.004)){idle=null;cur+=(goal-cur)*.14}
+      else{if(!idle)idle={t0:now,from:cur,a:Math.round(cur/ST)*ST};
+        var e=(now-idle.t0)/1000,g=Math.min(e/.35,1),base=idle.from+(idle.a-idle.from)*(g*g*(3-2*g));
+        cur=base+(g<1?0:(1-Math.cos(2*Math.PI*(e-.35)/PER))/2*HALF)}
+      if(!v.seeking&&Math.abs(v.currentTime-cur)>.012)v.currentTime=cur;
+      requestAnimationFrame(tick)}
+    function go(){if(!v.duration)return;last=performance.now();target()}
     // whole file in memory as a blob so seeking never waits on the network
-    fetch('/ammarpipes-site/assets/bg/scroll.mp4?v=1').then(function(r){return r.blob()}).then(function(b){v.src=URL.createObjectURL(b)});
-    v.addEventListener('loadedmetadata',function(){target();cur=goal;v.currentTime=cur;addEventListener('scroll',go,{passive:true});addEventListener('resize',go)})},{timeout:1500})});
+    fetch('/ammarpipes-site/assets/bg/scroll.mp4?v=2').then(function(r){return r.blob()}).then(function(b){v.src=URL.createObjectURL(b)});
+    v.addEventListener('loadedmetadata',function(){target();cur=goal;v.currentTime=cur;addEventListener('scroll',go,{passive:true});addEventListener('resize',go);requestAnimationFrame(tick)})},{timeout:1500})});
 // contact form status + WhatsApp send
 var q=location.search;
 if(/sent=1/.test(q))show('ok','Thank you — your enquiry has been sent. Our engineer will call you within one working day.');
