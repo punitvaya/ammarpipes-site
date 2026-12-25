@@ -20,7 +20,7 @@ if('IntersectionObserver' in window){
 var x=d.querySelector('.x3d');
 if(x){var cv=x.querySelector('.seq'),g=cv.getContext('2d'),N=+x.dataset.frames,st=innerWidth<700?2:1,im=[],cur=0,want=N,busy=0,tk=0;
   function load(){if(busy)return;busy=1;for(var i=1;i<=N;i+=st)(function(i){var m=new Image();m.decoding='async';
-    m.onload=function(){im[i]=m;paint()};m.src='/ammarpipes-site/assets/pushfit/'+i+'.webp?v=2'})(i)}
+    m.onload=function(){im[i]=m;paint()};m.src='/assets/pushfit/'+i+'.webp?v=2'})(i)}
   function paint(){var i=want;while(i>0&&!im[i])i--;if(!i){i=want;while(i<=N&&!im[i])i++}
     if(!im[i]||i===cur)return;cur=i;g.clearRect(0,0,1280,720);g.drawImage(im[i],0,0);x.classList.add('ready')}
   function upd(){tk=0;var r=x.getBoundingClientRect();if(r.top<innerHeight*2.5&&r.bottom>-innerHeight)load();if(r.bottom<0||r.top>innerHeight)return;
@@ -39,8 +39,8 @@ if(!reduce&&matchMedia('(hover:hover) and (pointer:fine)').matches)
 addEventListener('load',function(){var still=reduce||(navigator.connection&&navigator.connection.saveData);
   (window.requestIdleCallback||setTimeout)(function(){var v=d.createElement(still?'img':'video');v.id='bg';v.setAttribute('aria-hidden','true');
     d.body.insertBefore(v,d.body.firstChild);h.classList.add('bgv');
-    if(still){v.src='/ammarpipes-site/assets/bg/scroll.webp?v=2';v.alt='';return}
-    v.muted=v.playsInline=true;v.setAttribute('muted','');v.setAttribute('playsinline','');v.preload='auto';v.poster='/ammarpipes-site/assets/bg/scroll.webp?v=2';
+    if(still){v.src='/assets/bg/scroll.webp?v=2';v.alt='';return}
+    v.muted=v.playsInline=true;v.setAttribute('muted','');v.setAttribute('playsinline','');v.preload='auto';v.poster='/assets/bg/scroll.webp?v=2';
     // scroll drives the camera; when the page is idle the worker keeps working: the video plays forward and back
     // over one spanner stroke (rest frames every 16 at 24 fps, full pull 8 frames later) next to the scroll point
     var F=24,ST=16/F,HALF=8/F,PER=1.8,cur=0,goal=0,last=0,idle=null;
@@ -54,7 +54,7 @@ addEventListener('load',function(){var still=reduce||(navigator.connection&&navi
       requestAnimationFrame(tick)}
     function go(){if(!v.duration)return;last=performance.now();target()}
     // whole file in memory as a blob so seeking never waits on the network
-    fetch('/ammarpipes-site/assets/bg/scroll.mp4?v=2').then(function(r){return r.blob()}).then(function(b){v.src=URL.createObjectURL(b)});
+    fetch('/assets/bg/scroll.mp4?v=2').then(function(r){return r.blob()}).then(function(b){v.src=URL.createObjectURL(b)});
     v.addEventListener('loadedmetadata',function(){target();cur=goal;v.currentTime=cur;addEventListener('scroll',go,{passive:true});addEventListener('resize',go);requestAnimationFrame(tick)})},{timeout:1500})});
 // contact form status + WhatsApp send
 var q=location.search;
@@ -65,5 +65,4 @@ var wa=d.getElementById('wa-send');
 if(wa)wa.addEventListener('click',function(){var f=wa.form,m='Hello Ammar Pipes, I have an enquiry.%0A';
   ['name','company','phone','service','message'].forEach(function(k){if(f[k]&&f[k].value)m+=k[0].toUpperCase()+k.slice(1)+': '+encodeURIComponent(f[k].value)+'%0A'});
   open('https://wa.me/919930913133?text='+m,'_blank','noopener')});
-var fm=d.querySelector('form.form');if(fm&&wa)fm.addEventListener('submit',function(e){e.preventDefault();wa.click()});
 })();
