@@ -70,7 +70,7 @@ async function adminCall(body) {
 }
 
 /* ---------- pages ---------- */
-const NAV = [['dashboard', 'Dashboard'], ['leads', 'Leads'], ['tasks', 'Tasks'], ['updates', 'Updates'], ['attendance', 'Attendance'], ['leave', 'Leave'], ['team', 'Team'], ['account', 'My account']];
+const NAV = [['dashboard', 'Dashboard'], ['leads', 'Leads'], ['tasks', 'Tasks'], ['updates', 'Updates'], ['attendance', 'Attendance'], ['leave', 'Leave'], ['team', 'Team'], ['website', 'Website changes'], ['account', 'My account']];
 const pages = {};
 
 function attCard(a, lv) {
@@ -201,6 +201,27 @@ pages.updates = async p => {
     ${!rows.length && html`<li class="muted">No updates yet.</li>`}</ul>`];
 };
 
+// the client's chat about the website; #/website?team=1 adds the reply boxes for whoever makes the changes
+const REQ = { new: 'New', working: 'Working on it', question: 'Question for you', done: 'Done' };
+const PHOTO = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+pages.website = async p => {
+  if (!admin()) return ['Website changes', html`<div class="card"><p>Only admins can open this page.</p></div>`];
+  // shortcut: newest 100 messages, no paging and no live refresh; add them if the chat gets that busy
+  const rows = await run(sb.from('site_requests').select('*').order('id', { ascending: false }).limit(100));
+  const files = rows.filter(r => r.photo).map(r => r.photo);
+  const links = Object.fromEntries(files.length ? (await run(sb.storage.from('site-photos').createSignedUrls(files, 3600))).map(x => [x.path, x.signedUrl]) : []);
+  return ['Website changes', html`<h1>Website changes</h1><p class="muted">Tell us what to change on the website, one change per message. Say which page it is on. Replies appear under your message.</p>
+  <section class="card chat"><div class="thread" tabindex="0" role="region" aria-label="Messages">${rows.map(r => html`<article>
+    <div class="msg mine"><b>${nameOf(r.user_id, 'Former employee')}</b> <span class="muted small">#${r.id} · ${dt(r.created_at)}</span><p>${lines(r.body)}</p>
+      ${r.photo && (links[r.photo] ? html`<a href="${links[r.photo]}" target="_blank" rel="noopener"><img src="${links[r.photo]}" alt="Photo sent with message ${r.id}"></a>` : html`<p class="muted small">The photo could not be loaded.</p>`)}<span class="pill s-${r.status}">${REQ[r.status]}</span></div>
+    ${r.reply && html`<div class="msg"><b>Website team</b><p>${lines(r.reply)}</p></div>`}
+    ${p.team && html`<form data-act="answerSite" data-id="${r.id}" class="stack"><label>Reply to #${r.id}<textarea name="reply" rows="2" maxlength="3000">${r.reply}</textarea></label>
+      <div class="row"><select name="status" aria-label="Status of #${r.id}">${options(Object.entries(REQ), r.status)}</select><button class="btn ghost">Save reply</button></div></form>`}</article>`)}
+    ${!rows.length && html`<p class="muted">No messages yet.</p>`}</div>
+  <form data-act="askSite" class="stack"><label>Your message<textarea name="body" rows="3" maxlength="3000" required placeholder="Example: On the Contact page, change the phone number to…"></textarea></label>
+    <div class="row"><label>Photo (optional)<input type="file" name="photo" accept="${Object.keys(PHOTO).join(',')}"></label><button class="btn">Send</button></div></form></section>`];
+};
+
 // month data: everyone for admins, only yourself for employees (the database decides)
 async function monthData(m) {
   const first = m + '-01', last = addDays(addMonths(m, 1) + '-01', -1), att = {}, lv = {};
@@ -319,6 +340,16 @@ const acts = {
   async addNote(f, id) { await run(sb.from('lead_notes').insert({ lead_id: id, body: f.body })); return 'Note added.'; },
   async addTask(f) { await run(sb.from('tasks').insert({ title: f.title, details: f.details, due: f.due || null, assigned_to: f.assigned_to || me.id })); return 'Task added.'; },
   async task(f, id, v) { const q = sb.from('tasks'); need(await run((v === 'delete' ? q.delete() : q.update({ status: v })).eq('id', id).select('id'))); return ''; },
+  async askSite(f) {
+    let photo = '';
+    if (f.photo?.size) {
+      if (!PHOTO[f.photo.type] || f.photo.size > 10485760) throw { code: 'P0001', message: 'Please choose a JPG, PNG or WebP photo of up to 10 MB.' };
+      photo = crypto.randomUUID() + '.' + PHOTO[f.photo.type];
+      await run(sb.storage.from('site-photos').upload(photo, f.photo, { contentType: f.photo.type }));
+    }
+    await run(sb.from('site_requests').insert({ body: f.body, photo })); return 'Sent. The reply will appear under your message.';
+  },
+  async answerSite(f, id) { need(await run(sb.from('site_requests').update({ reply: f.reply, status: f.status }).eq('id', id).select('id'))); return 'Reply saved.'; },
   async post(f) { await run(sb.from('updates').insert({ body: f.body, kind: f.announce ? 'announcement' : 'update' })); return 'Posted.'; },
   async deletePost(f, id) { need(await run(sb.from('updates').delete().eq('id', id).select('id'))); return ''; },
   async fixAtt(f) { const m = await rpc('fix_attendance', { ...f, p_in: f.p_in || null, p_out: f.p_out || null }); location.hash = url('attendance', { m: f.p_day.slice(0, 7) }); return m; },
@@ -373,7 +404,7 @@ async function render() {
     if (mine !== turn) return;
     if (!me) { bar(); return put('Log in', loginPage()); }
     const [page, params] = route();
-    bar(html`<nav>${NAV.filter(([k]) => k !== 'team' || admin()).map(([k, l]) => html`<a href="#/${k}"${(k === page || (k === 'leads' && page === 'lead')) && new Raw(' aria-current="page"')}>${l}</a>`)}<button class="link-btn" data-click="logout">Log out</button></nav><span class="who">${me.name}${admin() ? ' · Admin' : ''}</span>`);
+    bar(html`<nav>${NAV.filter(([k]) => !['team', 'website'].includes(k) || admin()).map(([k, l]) => html`<a href="#/${k}"${(k === page || (k === 'leads' && page === 'lead')) && new Raw(' aria-current="page"')}>${l}</a>`)}<button class="link-btn" data-click="logout">Log out</button></nav><span class="who">${me.name}${admin() ? ' · Admin' : ''}</span>`);
     const [title, body] = await pages[page](params);
     if (mine !== turn) return;
     put(title, html`${flash && html`<p class="flash" role="status">${flash}</p>`}${body}`); flash = '';
@@ -384,7 +415,7 @@ clicks.again = render;
 const message = m => { main.querySelector('.flash')?.remove(); main.insertAdjacentHTML('afterbegin', html`<p class="flash" role="alert">${m}</p>`.s); scrollTo(0, 0); };
 document.addEventListener('submit', async e => {
   const f = e.target; e.preventDefault();
-  const v = Object.fromEntries([...new FormData(f)].map(([k, x]) => [k, k.startsWith('pass') || /^(current|new2?)$/.test(k) ? x : x.trim()]));
+  const v = Object.fromEntries([...new FormData(f)].map(([k, x]) => [k, typeof x !== 'string' || k.startsWith('pass') || /^(current|new2?)$/.test(k) ? x : x.trim()]));
   if (f.dataset.go) { const to = url(f.dataset.go, v); if (location.hash === to) render(); else location.hash = to; return; }
   if (f.classList.contains('busy')) return;
   f.classList.add('busy');
