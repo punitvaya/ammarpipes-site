@@ -59,6 +59,20 @@ addEventListener('load',function(){var still=reduce||(navigator.connection&&navi
     // whole file in memory as a blob so seeking never waits on the network
     fetch('/assets/bg/scroll.mp4?v=2').then(function(r){return r.blob()}).then(function(b){v.src=URL.createObjectURL(b)});
     v.addEventListener('loadedmetadata',function(){target();cur=goal;v.currentTime=cur;addEventListener('scroll',go,{passive:true});addEventListener('resize',go);requestAnimationFrame(tick)})},{timeout:1500})});
+// gallery page: open a photo large, arrows / swipe / Esc; without this script the links open the photo itself
+var shots=[].slice.call(d.querySelectorAll('.shots a'));
+if(shots.length&&window.HTMLDialogElement){
+  var v=d.createElement('dialog'),at=0,x0=null;v.className='viewer';v.setAttribute('aria-label','Photo viewer');
+  v.innerHTML='<button class="x" aria-label="Close">\u00d7</button><button class="pv" aria-label="Previous photo">\u2039</button><button class="nx" aria-label="Next photo">\u203a</button><img alt=""><p aria-live="polite"></p>';
+  d.body.appendChild(v);
+  var go2=function(i){at=(i+shots.length)%shots.length;var a=shots[at],t=a.firstElementChild.alt;v.querySelector('img').src=a.href;v.querySelector('img').alt=t;v.querySelector('p').textContent=t+' ('+(at+1)+' of '+shots.length+')'};
+  shots.forEach(function(a,i){a.addEventListener('click',function(e){if(e.metaKey||e.ctrlKey||e.shiftKey)return;e.preventDefault();go2(i);v.showModal()})});
+  v.addEventListener('click',function(e){var c=e.target.className;if(c=='pv')go2(at-1);else if(c=='nx')go2(at+1);else if(c=='x'||e.target==v)v.close()});
+  v.addEventListener('keydown',function(e){if(e.key=='ArrowLeft')go2(at-1);if(e.key=='ArrowRight')go2(at+1)});
+  v.addEventListener('touchstart',function(e){x0=e.touches.length==1?e.touches[0].clientX:null},{passive:true});
+  v.addEventListener('touchend',function(e){if(x0===null)return;var m=e.changedTouches[0].clientX-x0;x0=null;if(Math.abs(m)>50)go2(at+(m<0?1:-1))});
+  v.addEventListener('close',function(){if(shots[at].offsetParent)shots[at].focus()});
+}
 // contact form status + WhatsApp send
 var q=location.search;
 if(/sent=1/.test(q))show('ok','Thank you — your enquiry has been sent. Our engineer will call you within one working day.');
