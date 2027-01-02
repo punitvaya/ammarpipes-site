@@ -278,7 +278,7 @@ const section = key => async p => {
   // shortcut: shows the newest 300 matches, no paging, like the leads list
   const rows = await run(sectQuery(S, p).limit(300)), from = p.account_id ? linkName(L.account, +p.account_id) : p.project_id ? linkName(L.project, +p.project_id) : '';
   return [title, html`<div class="head"><h1>${title}</h1><div class="actions">${admin() && html`<button class="btn ghost" data-click="exportRec" data-key="${key}">Export CSV</button>`}</div></div>${S.hint && html`<p class="muted">${S.hint}</p>`}
-  <details class="card add"${(p.add || !rows.length) && new Raw(' open')}><summary>+ Add a ${S.one}</summary><form data-act="addRec" data-id="${key}" class="grid">
+  <details class="card add"${(p.add || !rows.length) && new Raw(' open')}><summary>+ Add ${S.one === 'account' ? 'an' : 'a'} ${S.one}</summary><form data-act="addRec" data-id="${key}" class="grid">
     ${key === 'documents' && html`<label class="full">File *<input type="file" name="file" required accept="${Object.keys(DOC).map(x => '.' + x).join(',')}"></label>`}${S.f.map(x => sectField(x, { account_id: p.account_id, project_id: p.project_id, status: S.states?.[0] }, L))}<div class="full"><button class="btn">Add ${S.one}</button></div></form></details>
   <form class="filters" data-go="${key}"><input type="search" name="q" placeholder="Search ${title.toLowerCase()}" aria-label="Search ${title.toLowerCase()}" value="${p.q}">
     ${S.states && html`<select name="status" aria-label="Status">${options([['', 'All statuses'], ...S.states], p.status)}</select>`}<button class="btn ghost">Filter</button> <a href="#/${key}">Clear</a></form>${from && html`<p>Showing only: <b>${from}</b></p>`}
