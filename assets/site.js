@@ -90,6 +90,9 @@ if(fm)fm.addEventListener('submit',function(e){e.preventDefault();
   function done(ok){b.disabled=false;if(ok)fm.reset();show(ok?'ok':'err',ok?'Thank you — your enquiry has been sent. Our engineer will call you within one working day.':'Sorry, the message could not be sent. Please call +91 99309 13133 or use WhatsApp.');d.getElementById('form-note').scrollIntoView({block:'center'})}
   if(fm.elements.website.value)return done(true);
   b.disabled=true;
-  fetch(CRM.url+'/rest/v1/rpc/submit_enquiry',{method:'POST',headers:{apikey:CRM.key,'Content-Type':'application/json'},body:JSON.stringify(v)})
-    .then(function(r){done(r.ok)},function(){done(false)})});
+  function post(u,h,o){var c=new AbortController(),t=setTimeout(function(){c.abort()},12000);return fetch(u,{method:'POST',headers:h,body:JSON.stringify(o),signal:c.signal,keepalive:true}).then(function(r){clearTimeout(t);return r},function(){clearTimeout(t);return {ok:false}})}
+  // 1. save in the CRM  2. email it; the visitor sees "sent" when at least one of the two worked
+  post(CRM.url+'/rest/v1/rpc/submit_enquiry',{apikey:CRM.key,'Content-Type':'application/json'},v).then(function(r){
+    var saved=r.ok;if(saved)done(true);if(!'https://script.google.com/macros/s/AKfycbwdJv9IEAQksYqTM3WGC3DEJvYarTxoQI0rA61fyeeYXzcyXYgB4zbGwYV6tIWIUWj8/exec')return saved||done(false);
+    v.crm=saved;post('https://script.google.com/macros/s/AKfycbwdJv9IEAQksYqTM3WGC3DEJvYarTxoQI0rA61fyeeYXzcyXYgB4zbGwYV6tIWIUWj8/exec',{'Content-Type':'text/plain'},v).then(function(m){return m.json?m.json():m}).then(function(m){if(!saved)done(!!m.ok)},function(){if(!saved)done(false)})})});
 })();
