@@ -338,23 +338,64 @@ pages.updates = async p => {
 
 // the client's chat about the website; #/website?team=1 adds the reply boxes for whoever makes the changes
 const REQ = { new: 'New', working: 'Working on it', question: 'Question for you', done: 'Done' };
-const PHOTO = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+const PHOTO = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+const MAXFILES = 100, MAXSIZE = 25 * 1048576;
+let picked = []; // files waiting to be sent: { file, name, path once uploaded }
+const sizeOf = n => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : num(n / 1048576) + ' MB';
+const pickedList = () => { const b = document.getElementById('picked'); if (!b) return;
+  b.innerHTML = html`${picked.length > 0 && html`<p class="small"><b>${picked.length} ${picked.length === 1 ? 'file' : 'files'}, ${sizeOf(picked.reduce((n, x) => n + x.file.size, 0))}</b> <button type="button" class="link-btn" data-click="unpick">Remove all</button></p>
+    <ul>${picked.map((x, i) => html`<li>${x.name} <span class="muted small">${sizeOf(x.file.size)}</span> <button type="button" class="link-btn" data-click="unpick" data-i="${i}" aria-label="Remove ${x.name}">Remove</button></li>`)}</ul>`}`.s; };
+function pick(list) { // list: [{ file, name }]; name keeps the folder, for example "Site photos/pump room.jpg"
+  const no = [];
+  for (const x of list) {
+    if (/(^|\/)(\.|Thumbs\.db$|desktop\.ini$)/i.test(x.name) || !x.file.size) continue;                        // hidden system files that come along with a folder
+    if (picked.some(y => y.name === x.name && y.file.size === x.file.size)) continue;
+    if (x.file.size > MAXSIZE) no.push(x.name + ' is larger than 25 MB.');
+    else if (picked.length >= MAXFILES) { no.push(`One message can carry ${MAXFILES} files. Send the rest in another message.`); break; }
+    else picked.push({ file: x.file, name: x.name.slice(-200) });
+  }
+  pickedList();
+  if (no.length) message(no.slice(0, 5).join(' ') + (no.length > 5 ? ` And ${no.length - 5} more.` : ''));
+}
+// dropped folders: the only way a browser lets you add several folders at once
+async function walk(entry, dir = '') {
+  if (entry.isFile) return [{ file: await new Promise((y, n) => entry.file(y, n)), name: dir + entry.name }];
+  const r = entry.createReader(), kids = [];
+  for (;;) { const some = await new Promise((y, n) => r.readEntries(y, n)); if (!some.length) break; kids.push(...some); } // it hands over 100 at a time
+  return (await Promise.all(kids.map(k => walk(k, dir + entry.name + '/')))).flat();
+}
+// big camera photos are made smaller first: the file store holds 1 GB in all, and the website needs no more than this
+async function slim(file) {
+  if (!/^image\/(jpeg|webp)$/.test(file.type) || file.size < 1.5 * 1048576) return file;
+  try {
+    const im = await createImageBitmap(file), k = Math.min(1, 2560 / Math.max(im.width, im.height)), c = document.createElement('canvas');
+    c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    const b = await new Promise(y => c.toBlob(y, file.type, .88));
+    return b && b.size < file.size ? b : file;
+  } catch { return file; }
+}
 pages.website = async p => {
   if (!admin()) return ['Website changes', html`<div class="card"><p>Only admins can open this page.</p></div>`];
   // shortcut: newest 100 messages, no paging and no live refresh; add them if the chat gets that busy
   const rows = await run(sb.from('site_requests').select('*').order('id', { ascending: false }).limit(100));
-  const files = rows.filter(r => r.photo).map(r => r.photo);
-  const links = Object.fromEntries(files.length ? (await run(sb.storage.from('site-photos').createSignedUrls(files, 3600))).map(x => [x.path, x.signedUrl]) : []);
+  const filesOf = r => [...(r.photo ? [{ path: r.photo, name: 'Photo' }] : []), ...(r.files || [])], isPic = x => !!PHOTO[extOf(x.path)];
+  const pics = rows.flatMap(filesOf).filter(isPic).map(x => x.path), links = {};
+  for (let i = 0; i < pics.length; i += 200) for (const x of await run(sb.storage.from('site-photos').createSignedUrls(pics.slice(i, i + 200), 3600))) links[x.path] = x.signedUrl;
+  const shown = x => isPic(x) && links[x.path] ? html`<a href="${links[x.path]}" target="_blank" rel="noopener" title="${x.name}"><img src="${links[x.path]}" alt="${x.name}" loading="lazy"></a>`
+    : html`<button type="button" class="link-btn" data-click="openDoc" data-box="site-photos" data-path="${x.path}" data-name="${x.name.split('/').pop()}">${x.name}</button>`;
+  picked = [];
   return ['Website changes', html`<h1>Website changes</h1><p class="muted">Tell us what to change on the website, one change per message. Say which page it is on. Replies appear under your message.</p>
   <section class="card chat"><div class="thread" tabindex="0" role="region" aria-label="Messages">${rows.map(r => html`<article>
     <div class="msg mine"><b>${nameOf(r.user_id, 'Former employee')}</b> <span class="muted small">#${r.id} · ${dt(r.created_at)}</span><p>${lines(r.body)}</p>
-      ${r.photo && (links[r.photo] ? html`<a href="${links[r.photo]}" target="_blank" rel="noopener"><img src="${links[r.photo]}" alt="Photo sent with message ${r.id}"></a>` : html`<p class="muted small">The photo could not be loaded.</p>`)}<span class="pill s-${r.status}">${REQ[r.status]}</span></div>
+      ${filesOf(r).length > 0 && html`<div class="files${filesOf(r).length > 1 ? ' many' : ''}">${filesOf(r).map(shown)}</div>`}<span class="pill s-${r.status}">${REQ[r.status]}</span></div>
     ${r.reply && html`<div class="msg"><b>Website team</b><p>${lines(r.reply)}</p></div>`}
     ${p.team && html`<form data-act="answerSite" data-id="${r.id}" class="stack"><label>Reply to #${r.id}<textarea name="reply" rows="2" maxlength="3000">${r.reply}</textarea></label>
       <div class="row"><select name="status" aria-label="Status of #${r.id}">${options(Object.entries(REQ), r.status)}</select><button class="btn ghost">Save reply</button></div></form>`}</article>`)}
     ${!rows.length && html`<p class="muted">No messages yet.</p>`}</div>
   <form data-act="askSite" class="stack"><label>Your message<textarea name="body" rows="3" maxlength="3000" required placeholder="Example: On the Contact page, change the phone number to…"></textarea></label>
-    <div class="row"><label>Photo (optional)<input type="file" name="photo" accept="${Object.keys(PHOTO).join(',')}"></label><button class="btn">Send</button></div></form></section>`];
+    <div class="drop"><div class="actions"><button type="button" class="btn ghost" data-click="addFiles">Add files</button>${'webkitdirectory' in HTMLInputElement.prototype && html`<button type="button" class="btn ghost" data-click="addFiles" data-folder="1">Add a folder</button>`}</div>
+      <p class="muted small">Add as many files and folders as you need, one after another, or drag several folders here together. Up to ${MAXFILES} files in one message, 25 MB each.</p><div id="picked" class="picked"></div></div>
+    <div class="row"><span id="sending" class="muted small" role="status"></span><button class="btn">Send</button></div></form></section>`];
 };
 
 // month data: everyone for admins, only yourself for employees (the database decides)
@@ -497,13 +538,17 @@ const acts = {
   async addTask(f) { await run(sb.from('tasks').insert({ title: f.title, details: f.details, due: f.due || null, assigned_to: f.assigned_to || me.id })); return 'Task added.'; },
   async task(f, id, v) { const q = sb.from('tasks'); need(await run((v === 'delete' ? q.delete() : q.update({ status: v })).eq('id', id).select('id'))); return ''; },
   async askSite(f) {
-    let photo = '';
-    if (f.photo?.size) {
-      if (!PHOTO[f.photo.type] || f.photo.size > 10485760) throw { code: 'P0001', message: 'Please choose a JPG, PNG or WebP photo of up to 10 MB.' };
-      photo = crypto.randomUUID() + '.' + PHOTO[f.photo.type];
-      await run(sb.storage.from('site-photos').upload(photo, f.photo, { contentType: f.photo.type }));
-    }
-    await run(sb.from('site_requests').insert({ body: f.body, photo })); return 'Sent. The reply will appear under your message.';
+    const todo = picked.filter(x => !x.path), total = picked.length, say = () => { const s = document.getElementById('sending'); if (s) s.textContent = `Uploading ${total - left} of ${total}…`; };
+    let left = todo.length, bad = null;
+    const worker = async () => { for (let x; !bad && (x = todo.shift());) try {
+      const ext = (/\.([a-z0-9]{1,8})$/i.exec(x.name) || [])[1]?.toLowerCase() || 'bin', type = PHOTO[ext] || (ext === 'pdf' ? 'application/pdf' : 'application/octet-stream');
+      const path = crypto.randomUUID() + '.' + ext, blob = await slim(x.file);
+      await run(sb.storage.from('site-photos').upload(path, new Blob([blob], { type })));
+      x.path = path; x.size = blob.size; left--; say();                                     // kept, so Send after a lost connection carries on from here
+    } catch (e) { bad = e; } };
+    if (left) { say(); await Promise.all([1, 2, 3, 4].map(worker)); }
+    if (bad) { const s = document.getElementById('sending'); if (s) s.textContent = ''; console.error(bad); throw { code: 'P0001', message: `${left} of ${total} files did not upload. Check your internet and press Send again; the others are kept.` }; }
+    await run(sb.from('site_requests').insert({ body: f.body, files: picked.map(x => ({ path: x.path, name: x.name, size: x.size })) })); picked = []; return 'Sent. The reply will appear under your message.';
   },
   async answerSite(f, id) { need(await run(sb.from('site_requests').update({ reply: f.reply, status: f.status }).eq('id', id).select('id'))); return 'Reply saved.'; },
   async post(f) { await run(sb.from('updates').insert({ body: f.body, kind: f.announce ? 'announcement' : 'update' })); return 'Posted.'; },
@@ -525,6 +570,11 @@ const acts = {
   },
 };
 const clicks = {
+  addFiles(b) {
+    const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.webkitdirectory = !!b.dataset.folder;
+    i.onchange = () => pick([...i.files].map(file => ({ file, name: file.webkitRelativePath || file.name }))); i.click();
+  },
+  unpick(b) { if (b.dataset.i) picked.splice(+b.dataset.i, 1); else picked = []; pickedList(); },
   async exportLeads() {
     const p = route()[1], rows = await all(() => leadQuery(p));
     csv(`ammar-pipes-leads-${today()}.csv`, [['ID', 'Added', 'Name', 'Company', 'Phone', 'Email', 'City', 'Requirement', 'Source', 'Status', 'Lost remark', 'Value (INR)', 'Owner', 'Follow-up', 'Details'],
@@ -532,7 +582,7 @@ const clicks = {
   },
   async openDoc(b) {
     const ext = extOf(b.dataset.path), name = extOf(b.dataset.name) === ext ? b.dataset.name : b.dataset.name + '.' + ext;
-    location.assign((await run(sb.storage.from('crm-docs').createSignedUrl(b.dataset.path, 60, { download: name }))).signedUrl);
+    location.assign((await run(sb.storage.from(b.dataset.box || 'crm-docs').createSignedUrl(b.dataset.path, 60, { download: name }))).signedUrl);
   },
   async exportRec(b) {
     const key = b.dataset.key, S = SECT[key], L = await linksFor(), rows = await all(() => sectQuery(S, route()[1]));
@@ -601,6 +651,12 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('[data-click]'); if (!b) return;
   e.preventDefault();
   try { await clicks[b.dataset.click](b); } catch (x) { console.error(x); message(friendly(x)); }
+});
+for (const t of ['dragover', 'drop']) document.addEventListener(t, async e => { // the whole chat card takes drops
+  const box = e.target.closest?.('.chat'); if (!box || !e.dataTransfer?.types.includes('Files')) return;
+  e.preventDefault(); if (t === 'dragover' || box.querySelector('.busy')) return;
+  const got = [...e.dataTransfer.items].map(x => x.webkitGetAsEntry?.()).filter(Boolean);         // must be read before the first await
+  try { pick((await Promise.all(got.map(x => walk(x)))).flat()); } catch (x) { console.error(x); message('Those files could not be read. Please try the Add files button.'); }
 });
 addEventListener('hashchange', () => { scrollTo(0, 0); render(); });
 
