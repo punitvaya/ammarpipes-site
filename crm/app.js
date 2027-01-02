@@ -60,7 +60,7 @@ const count = f => run(f(sb.from('leads').select('id', { count: 'exact', head: t
 const friendly = e => {
   if (e.code === 'P0001') return e.message;                             // our own messages from the database
   if (e.code === '42501') return 'You are not allowed to do that.';
-  if (/"projects_check"/.test(e.message)) return 'The finish date is before the start date.';
+  if (/"(projects|campaigns)_check"/.test(e.message)) return 'The finish date is before the start date.';
   if (e.code === '23514' || e.code === '22P02' || e.code === '22001') return 'One of the values is not valid. Please check and try again.';
   if (/fetch|network/i.test(e.message || '')) return 'No connection to the server. Check your internet and try again.';
   return 'Something went wrong. Please try again.';
@@ -73,7 +73,7 @@ async function adminCall(body) {
 }
 
 /* ---------- pages ---------- */
-const NAV = [['dashboard', 'Dashboard'], ['leads', 'Leads'], ['projects', 'Projects'], ['tasks', 'Tasks'], ['updates', 'Updates'], ['attendance', 'Attendance'], ['leave', 'Leave'], ['team', 'Team'], ['website', 'Website changes'], ['account', 'My account']];
+const NAV = [['dashboard', 'Dashboard'], ['leads', 'Leads'], ['contacts', 'Contacts'], ['accounts', 'Accounts'], ['projects', 'Projects'], ['tasks', 'Tasks'], ['meetings', 'Meetings'], ['calls', 'Calls'], ['visits', 'Visits'], ['campaigns', 'Campaigns'], ['documents', 'Documents'], ['reports', 'Reports'], ['updates', 'Updates'], ['attendance', 'Attendance'], ['leave', 'Leave'], ['team', 'Team'], ['website', 'Website changes'], ['account', 'My account']];
 const pages = {};
 
 function attCard(a, lv) {
@@ -206,12 +206,103 @@ pages.projects = async p => {
   <p class="muted small">${rows.length} project${rows.length === 1 ? '' : 's'} shown${rows.length === 300 ? ' (newest 300 — narrow the filters to see older ones)' : ''}.</p>`];
 };
 pages.project = async p => {
-  const x = await run(sb.from('projects').select('*').eq('id', +p.id || 0).maybeSingle());
+  const [x, linked] = await Promise.all([run(sb.from('projects').select('*').eq('id', +p.id || 0).maybeSingle()), related('project_id', +p.id || 0)]);
   if (!x) return ['Project not found', html`<div class="card"><h1>Project not found</h1><p>It may have been deleted or given to someone else. <a href="#/projects">Back to projects</a></p></div>`];
   return [x.name, html`<p><a href="#/projects">‹ All projects</a></p><div class="head"><h1>${x.name} ${pill(x.status)}</h1>${x.lead_id && html`<div class="actions"><a class="btn ghost" href="${url('lead', { id: x.lead_id })}">Open the lead</a></div>`}</div>
   <p class="muted">Added ${dt(x.created_at)} · Last change ${dt(x.updated_at)}</p>
   <section class="card"><form data-act="saveProject" data-id="${x.id}" class="grid">${projectFields(x, x.assigned_to)}<div class="full"><button class="btn">Save changes</button></div></form>
-    ${admin() && html`<details class="danger"><summary>Delete this project</summary><form data-act="deleteProject" data-id="${x.id}"><label class="check"><input type="checkbox" required> Yes, delete this project for good</label><button class="btn red">Delete project</button></form></details>`}</section>`];
+    ${admin() && html`<details class="danger"><summary>Delete this project</summary><form data-act="deleteProject" data-id="${x.id}"><label class="check"><input type="checkbox" required> Yes, delete this project for good</label><button class="btn red">Delete project</button></form></details>`}</section>${linked}`];
+};
+
+/* ---------- accounts, contacts, meetings, calls, visits, campaigns, documents: one list + form for all ---------- */
+// field: [label, column, type, choices]; a label ending in * is required
+const OWNER = ['Handled by', 'assigned_to', 'owner'], NOTES = ['Details', 'details', 'area'], ACC = ['Account (company)', 'account_id', 'account'], PROJ = ['Project', 'project_id', 'project'];
+const activity = (kind, place) => ({ t: 'activities', kind, one: kind.toLowerCase(), sort: 'at', find: ['name', 'person', 'place'], states: ['Planned', 'Done', 'Cancelled'],
+  f: [['Subject *', 'name', 'text', 160], ['Date and time', 'at', 'at'], ACC, PROJ, ['Person', 'person', 'text', 100], [place === 'Phone' ? 'Phone' : 'Place', place === 'Phone' ? 'phone' : 'place', 'text', place === 'Phone' ? 20 : 200], ['Status', 'status', 'pick', ['Planned', 'Done', 'Cancelled']], OWNER, ['Notes / result', 'details', 'area']],
+  cols: ['at', 'account_id', 'person', 'status', 'assigned_to'] });
+const SECT = {
+  accounts: { t: 'accounts', one: 'account', hint: 'The companies you work with.', find: ['name', 'city', 'phone', 'gst_no'], f: [['Company name *', 'name', 'text', 160], ['Phone', 'phone', 'text', 20], ['Email', 'email', 'text', 120], ['Website', 'website', 'text', 200], ['GST number', 'gst_no', 'text', 20], ['City', 'city', 'text', 60], ['Address', 'address', 'area', 500], NOTES, OWNER], cols: ['phone', 'city', 'gst_no', 'assigned_to'] },
+  contacts: { t: 'contacts', one: 'contact', hint: 'The people you speak to.', find: ['name', 'job', 'phone', 'email', 'city'], f: [['Name *', 'name', 'text', 160], ACC, ['Job title', 'job', 'text', 100], ['Phone', 'phone', 'text', 20], ['Email', 'email', 'text', 120], ['City', 'city', 'text', 60], OWNER, NOTES], cols: ['account_id', 'job', 'phone', 'email', 'assigned_to'] },
+  meetings: activity('Meeting', 'Place'), calls: activity('Call', 'Phone'), visits: activity('Visit', 'Place'),
+  campaigns: { t: 'campaigns', one: 'campaign', find: ['name', 'type'], states: ['Planned', 'Running', 'Finished', 'Cancelled'], f: [['Campaign name *', 'name', 'text', 160], ['Type', 'type', 'pick', ['Exhibition', 'Email', 'WhatsApp', 'Social media', 'Google ads', 'Phone calls', 'Other']], ['Status', 'status', 'pick', ['Planned', 'Running', 'Finished', 'Cancelled']], OWNER, ['Start date', 'start_date', 'date'], ['Finish date', 'end_date', 'date'], ['Budget (₹)', 'budget', 'money'], ['Spent (₹)', 'spent', 'money'], ['Details / result', 'details', 'area']], cols: ['type', 'status', 'start_date', 'end_date', 'budget', 'spent'] },
+  documents: { t: 'documents', one: 'document', hint: 'PDF, Word, Excel, PowerPoint, DWG, CSV, text or photos, up to 10 MB each.', find: ['name'], f: [['Document name', 'name', 'text', 160], ACC, PROJ, OWNER, NOTES], cols: ['account_id', 'project_id', 'size', 'created_at', 'assigned_to'] },
+};
+const OFFICE = 'application/vnd.openxmlformats-officedocument.';
+const DOC = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', dwg: 'image/vnd.dwg', txt: 'text/plain', csv: 'text/csv', doc: 'application/msword', xls: 'application/vnd.ms-excel', ppt: 'application/vnd.ms-powerpoint',
+  docx: OFFICE + 'wordprocessingml.document', xlsx: OFFICE + 'spreadsheetml.sheet', pptx: OFFICE + 'presentationml.presentation' };
+const extOf = n => (/\.([a-z]{3,4})$/i.exec(n || '') || [])[1]?.toLowerCase();
+const clock = v => iso(v) + 'T' + part(v, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });            // timestamp -> value of a date-and-time box, India time
+const titleOf = k => NAV.find(n => n[0] === k)[1];
+const names = async t => (await all(() => sb.from(t).select('id,name').order('name').order('id'))).map(x => [x.id, x.name]);
+const linksFor = async () => { const [account, project] = await Promise.all([names('accounts'), names('projects')]); return { account, project }; };
+const linkName = (list, id) => !id ? '' : list.find(x => x[0] === id)?.[1] ?? '(not shared with you)';
+const sectField = ([label, k, type, x], r, L) => {
+  const need = label.endsWith('*') && new Raw(' required'), v = r[k] ?? '';
+  if (type === 'area') return html`<label class="full">${label}<textarea name="${k}" rows="${x ? 2 : 4}" maxlength="${x || 5000}">${v}</textarea></label>`;
+  if (type === 'pick') return html`<label>${label}<select name="${k}">${options(x, v)}</select></label>`;
+  if (type === 'owner') return html`<label>${label}<select name="${k}">${ownerOptions(v)}</select></label>`;
+  // an entry linked to something you can't see keeps its link when you save
+  if (L[type]) return html`<label>${label}<select name="${k}">${options([['', '—'], ...L[type], ...(v && !L[type].some(o => String(o[0]) === String(v)) ? [[v, '(not shared with you)']] : [])], v)}</select></label>`;
+  if (type === 'at') return html`<label>${label}<input type="datetime-local" name="${k}" value="${v && clock(v)}"></label>`;
+  if (type === 'date') return html`<label>${label}<input type="date" name="${k}" value="${v}"></label>`;
+  return html`<label>${label}<input name="${k}" value="${v || ''}" maxlength="${type === 'money' ? 12 : x}"${type === 'money' && new Raw(' inputmode="numeric"')}${need}></label>`;
+};
+const sectRow = (S, f) => Object.fromEntries(S.f.map(([, k, type]) => [k, type === 'money' ? +(f[k] || '').replace(/\D/g, '') || 0 : type === 'at' ? (f[k] ? f[k] + ':00+05:30' : null) : ['date', 'owner', 'account', 'project'].includes(type) ? f[k] || null : f[k]]));
+const sectCell = (k, r, L) => k === 'status' ? pill(r.status) : k === 'assigned_to' ? nameOf(r[k], 'Unassigned') : k === 'account_id' ? linkName(L.account, r[k]) || '—' : k === 'project_id' ? linkName(L.project, r[k]) || '—'
+  : k === 'at' ? dt(r.at) : /_date$|_at$/.test(k) ? d(r[k]) : k === 'budget' || k === 'spent' ? (r[k] ? inr(r[k]) : '—') : k === 'size' ? Math.max(1, Math.round(r.size / 1024)) + ' KB' : r[k] || '—';
+function sectQuery(S, p) {
+  let q = sb.from(S.t).select('*').order(S.sort || 'id', { ascending: false, nullsFirst: false }).order('id', { ascending: false });
+  if (S.kind) q = q.eq('kind', S.kind);
+  const s = (p.q || '').replace(/["\\%*]/g, ' ').trim();
+  if (s) q = q.or(S.find.map(c => `${c}.ilike."%${s}%"`).join(','));
+  if (S.states?.includes(p.status)) q = q.eq('status', p.status);
+  for (const k of ['account_id', 'project_id']) if (+p[k]) q = q.eq(k, +p[k]);
+  return q;
+}
+async function related(col, id) {
+  const keys = Object.keys(SECT).filter(k => SECT[k].f.some(x => x[1] === col)), sets = await Promise.all(keys.map(k => run(sectQuery(SECT[k], { [col]: id }).limit(50))));
+  return html`<section class="card">${keys.map((k, i) => html`<h2>${titleOf(k)} <a class="small" href="${url(k, { [col]: id, add: 1 })}">+ Add</a></h2>
+    <ul class="list">${sets[i].map(r => html`<li><a href="${url(k, { id: r.id })}">${r.name}</a> <span class="muted">${r.job || r.person}</span><span class="right">${r.status ? pill(r.status) : ''} ${r.at ? dt(r.at) : ''}</span></li>`)}${!sets[i].length && html`<li class="muted">None yet.</li>`}</ul>`)}</section>`;
+}
+const section = key => async p => {
+  const S = SECT[key], L = await linksFor(), title = titleOf(key), label = k => S.f.find(x => x[1] === k)?.[0].replace(' *', '') ?? { size: 'Size', created_at: 'Added' }[k], t = new Date().toISOString();
+  if (p.id) {
+    const id = +p.id || 0, [r, linked] = await Promise.all([run(sb.from(S.t).select('*').eq('id', id).maybeSingle()), key === 'accounts' && related('account_id', id)]);
+    if (!r) return ['Not found', html`<div class="card"><h1>Not found</h1><p>It may have been deleted or given to someone else. <a href="#/${key}">Back to ${title.toLowerCase()}</a></p></div>`];
+    return [r.name, html`<p><a href="#/${key}">‹ All ${title.toLowerCase()}</a></p><div class="head"><h1>${r.name} ${r.status && pill(r.status)}</h1><div class="actions">
+      ${r.path && html`<button class="btn" data-click="openDoc" data-path="${r.path}" data-name="${r.name}">Download</button>`}${r.phone && html`<a class="btn ghost" href="tel:${r.phone.replace(/[^0-9+]/g, '')}">Call</a>`} ${r.email && html`<a class="btn ghost" href="mailto:${r.email}">Email</a>`}</div></div>
+    <p class="muted">Added ${dt(r.created_at)} by ${nameOf(r.created_by, '—')} · Last change ${dt(r.updated_at)}</p>
+    <section class="card"><form data-act="saveRec" data-id="${key}:${r.id}" class="grid">${S.f.map(x => sectField(x, r, L))}<div class="full"><button class="btn">Save changes</button></div></form>
+      ${admin() && html`<details class="danger"><summary>Delete this ${S.one}</summary><form data-act="deleteRec" data-id="${key}:${r.id}"><label class="check"><input type="checkbox" required> Yes, delete this ${S.one} for good</label><button class="btn red">Delete ${S.one}</button></form></details>`}</section>${linked}`];
+  }
+  // shortcut: shows the newest 300 matches, no paging, like the leads list
+  const rows = await run(sectQuery(S, p).limit(300)), from = p.account_id ? linkName(L.account, +p.account_id) : p.project_id ? linkName(L.project, +p.project_id) : '';
+  return [title, html`<div class="head"><h1>${title}</h1><div class="actions">${admin() && html`<button class="btn ghost" data-click="exportRec" data-key="${key}">Export CSV</button>`}</div></div>${S.hint && html`<p class="muted">${S.hint}</p>`}
+  <details class="card add"${(p.add || !rows.length) && new Raw(' open')}><summary>+ Add a ${S.one}</summary><form data-act="addRec" data-id="${key}" class="grid">
+    ${key === 'documents' && html`<label class="full">File *<input type="file" name="file" required accept="${Object.keys(DOC).map(x => '.' + x).join(',')}"></label>`}${S.f.map(x => sectField(x, { account_id: p.account_id, project_id: p.project_id, status: S.states?.[0] }, L))}<div class="full"><button class="btn">Add ${S.one}</button></div></form></details>
+  <form class="filters" data-go="${key}"><input type="search" name="q" placeholder="Search ${title.toLowerCase()}" aria-label="Search ${title.toLowerCase()}" value="${p.q}">
+    ${S.states && html`<select name="status" aria-label="Status">${options([['', 'All statuses'], ...S.states], p.status)}</select>`}<button class="btn ghost">Filter</button> <a href="#/${key}">Clear</a></form>${from && html`<p>Showing only: <b>${from}</b></p>`}
+  <div class="table"><table><thead><tr><th>${S.f[0][0].replace(' *', '')}</th>${S.cols.map(k => html`<th>${label(k)}</th>`)}</tr></thead><tbody>
+    ${rows.map(r => html`<tr><td><a href="${url(key, { id: r.id })}"><b>${r.name}</b></a></td>${S.cols.map(k => html`<td class="${k === 'at' && r.status === 'Planned' && r.at && new Date(r.at).toISOString() < t ? 'late' : ''}">${sectCell(k, r, L)}</td>`)}</tr>`)}
+    ${!rows.length && html`<tr><td colspan="${S.cols.length + 1}" class="muted">Nothing here yet.</td></tr>`}</tbody></table></div>
+  <p class="muted small">${rows.length} shown${rows.length === 300 ? ' (newest 300 — narrow the search to see older ones)' : ''}.</p>`];
+};
+for (const k of Object.keys(SECT)) pages[k] = section(k);
+
+pages.reports = async p => {
+  // shortcut: added up in the browser; move the sums into the database if there are ever more than about 10,000 leads
+  const get = (t, cols) => all(() => { let q = sb.from(t).select(cols).order('id'); if (p.from) q = q.gte('created_at', p.from + 'T00:00:00+05:30'); if (p.to) q = q.lt('created_at', addDays(p.to, 1) + 'T00:00:00+05:30'); return q; });
+  const [leads, projects, acts] = await Promise.all([get('leads', 'id,status,value,source,assigned_to,created_at'), get('projects', 'id,status,value'), get('activities', 'id,kind,status,assigned_to')]);
+  const sum = a => inr(a.reduce((n, x) => n + x.value, 0)), is = (a, s) => a.filter(x => x.status === s), uniq = a => [...new Set(a)];
+  const table = (title, heads, rows) => html`<section class="card"><h2>${title}</h2><div class="table flat"><table><thead><tr>${heads.map(h => html`<th>${h}</th>`)}</tr></thead><tbody>${rows.map(r => html`<tr>${r.map((c, i) => i ? html`<td>${c}</td>` : html`<td><b>${c}</b></td>`)}</tr>`)}${!rows.length && html`<tr><td class="muted" colspan="${heads.length}">Nothing in this period.</td></tr>`}</tbody></table></div></section>`;
+  const done = (id, kind) => acts.filter(a => a.assigned_to === id && a.kind === kind && a.status === 'Done').length;
+  return ['Reports', html`<h1>Reports</h1><p class="muted">Counts leads, projects, meetings, calls and visits by the day they were added. Leave the dates empty for everything.</p>
+  <form class="filters" data-go="reports"><label>Added from<input type="date" name="from" value="${p.from}"></label><label>Added to<input type="date" name="to" value="${p.to}"></label><button class="btn ghost">Show</button> <a href="#/reports">Clear</a></form>
+  ${table('Leads by stage', ['Stage', 'Leads', 'Value'], STATUSES.map(s => [s, is(leads, s).length, sum(is(leads, s))]))}
+  ${table('By person', ['Person', 'Leads', 'Open value', 'Won value', 'Lost value', 'Meetings done', 'Calls done', 'Visits done'], uniq([...leads, ...acts].map(x => x.assigned_to)).map(id => { const a = leads.filter(l => l.assigned_to === id); return [nameOf(id, id ? 'Former employee' : 'Unassigned'), a.length, sum(a.filter(l => OPEN.includes(l.status))), sum(is(a, 'Won')), sum(is(a, 'Lost')), done(id, 'Meeting'), done(id, 'Call'), done(id, 'Visit')]; }))}
+  ${table('By source', ['Source', 'Leads', 'Won', 'Won value'], uniq(leads.map(l => l.source)).map(s => { const a = leads.filter(l => l.source === s); return [s, a.length, is(a, 'Won').length, sum(is(a, 'Won'))]; }))}
+  ${table('By month added', ['Month', 'Leads', 'Value', 'Won value', 'Lost value'], uniq(leads.map(l => iso(l.created_at).slice(0, 7))).sort().reverse().map(m => { const a = leads.filter(l => iso(l.created_at).startsWith(m)); return [dayFmt(m + '-01', { month: 'short', year: 'numeric' }), a.length, sum(a), sum(is(a, 'Won')), sum(is(a, 'Lost'))]; }))}
+  ${table('Projects by status', ['Status', 'Projects', 'Value'], PSTATUSES.map(s => [s, is(projects, s).length, sum(is(projects, s))]))}`];
 };
 
 pages.tasks = async p => {
@@ -382,6 +473,23 @@ const acts = {
     // giving up a lead is allowed, but an employee can't see leads that belong to others, so no row comes back in rare races
     need(await run(sb.from('leads').update({ ...leadFields(f), status: f.status, lost_reason: f.lost_reason }).eq('id', id).select('id'))); return 'Lead saved.'; },
   async deleteLead(f, id) { need(await run(sb.from('leads').delete().eq('id', id).select('id'))); location.hash = '#/leads'; return 'Lead deleted.'; },
+  async addRec(f, key) {
+    const S = SECT[key], row = sectRow(S, f);
+    if (S.kind) row.kind = S.kind;
+    if (f.file) {
+      const ext = extOf(f.file.name);
+      if (!DOC[ext] || f.file.size > 10485760) throw { code: 'P0001', message: 'Please choose a PDF, Word, Excel, PowerPoint, DWG, CSV, text or photo file of up to 10 MB.' };
+      Object.assign(row, { name: row.name || f.file.name.slice(0, 160), path: crypto.randomUUID() + '.' + ext, size: f.file.size });
+      await run(sb.storage.from('crm-docs').upload(row.path, new Blob([f.file], { type: DOC[ext] })));
+    }
+    const [x] = await run(sb.from(S.t).insert(row).select('id')); location.hash = url(key, { id: x.id }); return 'Added.';
+  },
+  async saveRec(f, ref) { const [key, id] = ref.split(':'), S = SECT[key], row = sectRow(S, f); if (!row.name) return 'Please enter a name.'; need(await run(sb.from(S.t).update(row).eq('id', id).select('id'))); return 'Saved.'; },
+  async deleteRec(f, ref) {
+    const [key, id] = ref.split(':'), S = SECT[key];
+    if (key === 'documents') { const x = await run(sb.from('documents').select('path').eq('id', id).single()); await run(sb.storage.from('crm-docs').remove([x.path])); } // file first: without its entry nobody could reach it
+    need(await run(sb.from(S.t).delete().eq('id', id).select('id'))); location.hash = '#/' + key; return 'Deleted.';
+  },
   async addProject(f, lead) { const [x] = await run(sb.from('projects').insert({ ...projectRow(f), lead_id: lead || null }).select('id')); location.hash = url('project', { id: x.id }); return 'Project added.'; },
   async saveProject(f, id) { need(await run(sb.from('projects').update(projectRow(f)).eq('id', id).select('id'))); return 'Project saved.'; },
   async deleteProject(f, id) { need(await run(sb.from('projects').delete().eq('id', id).select('id'))); location.hash = '#/projects'; return 'Project deleted.'; },
@@ -422,6 +530,15 @@ const clicks = {
     csv(`ammar-pipes-leads-${today()}.csv`, [['ID', 'Added', 'Name', 'Company', 'Phone', 'Email', 'City', 'Requirement', 'Source', 'Status', 'Lost remark', 'Value (INR)', 'Owner', 'Follow-up', 'Details'],
       ...rows.map(l => [l.id, dt(l.created_at), l.name, l.company, l.phone, l.email, l.city, l.service, l.source, l.status, l.lost_reason, l.value, nameOf(l.assigned_to, ''), l.follow_up, l.message])]);
   },
+  async openDoc(b) {
+    const ext = extOf(b.dataset.path), name = extOf(b.dataset.name) === ext ? b.dataset.name : b.dataset.name + '.' + ext;
+    location.assign((await run(sb.storage.from('crm-docs').createSignedUrl(b.dataset.path, 60, { download: name }))).signedUrl);
+  },
+  async exportRec(b) {
+    const key = b.dataset.key, S = SECT[key], L = await linksFor(), rows = await all(() => sectQuery(S, route()[1]));
+    csv(`ammar-pipes-${key}-${today()}.csv`, [['ID', ...S.f.map(x => x[0].replace(' *', '')), 'Added'],
+      ...rows.map(r => [r.id, ...S.f.map(([, k, type]) => type === 'owner' ? nameOf(r[k], '') : L[type] ? linkName(L[type], r[k]) : type === 'at' ? (r[k] ? dt(r[k]) : '') : r[k]), dt(r.created_at)])]);
+  },
   async exportProjects() {
     const p = route()[1], rows = await all(() => projectQuery(p));
     csv(`ammar-pipes-projects-${today()}.csv`, [['ID', 'Project', 'Client', 'Contact', 'Phone', 'Site', 'Type of work', 'PO number', 'Value (INR)', 'Status', 'Handled by', 'Start', 'Finish', 'Details'],
@@ -457,7 +574,8 @@ async function render() {
     if (mine !== turn) return;
     if (!me) { bar(); return put('Log in', loginPage()); }
     const [page, params] = route();
-    bar(html`<nav>${NAV.filter(([k]) => !['team', 'website'].includes(k) || admin()).map(([k, l]) => html`<a href="#/${k}"${(k === page || k === page + 's') && new Raw(' aria-current="page"')}>${l}</a>`)}<button class="link-btn" data-click="logout">Log out</button></nav><span class="who">${me.name}${admin() ? ' · Admin' : ''}</span>`);
+    bar(html`<nav>${NAV.filter(([k]) => !['team', 'website'].includes(k) || admin()).map(([k, l]) => html`<a href="#/${k}"${(k === page || (['lead', 'project'].includes(page) && k === page + 's')) && new Raw(' aria-current="page"')}>${l}</a>`)}<button class="link-btn" data-click="logout">Log out</button></nav><span class="who">${me.name}${admin() ? ' · Admin' : ''}</span>`);
+    const nav = topBar.querySelector('nav'), cur = nav.querySelector('[aria-current]'); if (cur) nav.scrollLeft = cur.offsetLeft - nav.offsetLeft - 40; // phones: the menu scrolls sideways
     const [title, body] = await pages[page](params);
     if (mine !== turn) return;
     put(title, html`${flash && html`<p class="flash" role="status">${flash}</p>`}${body}`); flash = '';

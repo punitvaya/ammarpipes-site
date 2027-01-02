@@ -80,7 +80,7 @@ th{text-align:left;font-size:.78rem;text-transform:uppercase;letter-spacing:.04e
 td{padding:12px 14px;border-bottom:1px solid #eee;vertical-align:top}
 tr:last-child td{border-bottom:0}tr.off{opacity:.55}
 .pill{display:inline-block;font-size:.75rem;font-weight:600;padding:3px 10px;border-radius:99px;background:#eee;white-space:nowrap;letter-spacing:0}
-.s-in-progress{background:#e6f7fa;color:#00677a}.s-on-hold{background:#fff4e0;color:#995c00}.s-completed{background:#e5f8ea;color:#1a7f37}
+.s-running{background:#e6f7fa;color:#00677a}.s-finished{background:#e5f8ea;color:#1a7f37}.s-planned{background:#eef0ff;color:#3b42b0}.s-in-progress{background:#e6f7fa;color:#00677a}.s-on-hold{background:#fff4e0;color:#995c00}.s-completed{background:#e5f8ea;color:#1a7f37}
 .s-new{background:#e6f7fa;color:#00677a}.s-contacted{background:#eef0ff;color:#3b42b0}.s-site-visit{background:#fff4e0;color:#995c00}
 .s-quotation-sent{background:#f3e9ff;color:#6b2fb3}.s-negotiation{background:#fff0e6;color:#b34b00}.s-won{background:#e5f8ea;color:#1a7f37}.s-lost{background:#f1f1f1;color:#6e6e73}
 .tag{display:inline-block;font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--orange);color:#fff;vertical-align:middle}.tag.grey{background:#999}
@@ -123,3 +123,8 @@ code{background:#eee;padding:1px 6px;border-radius:6px}
 [hidden]{display:none!important}
 .top nav a,.top nav .link-btn{padding:6px 9px;white-space:nowrap}.top nav .link-btn{margin-left:auto}
 @media (max-width:1150px){.top{gap:10px 20px}.top .who{margin-left:auto}.top nav{order:3;flex:1 0 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}}
+/* computers: the menu is a column on the left */
+@media (min-width:1151px){body:has(.top nav){display:grid;grid-template-columns:200px minmax(0,1fr);align-items:start}
+body:has(.top nav) .wrap{width:100%}
+.top:has(nav){height:100vh;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:12px;padding:16px 12px;overflow-y:auto;border-bottom:0;border-right:1px solid rgba(0,0,0,.08)}
+.top nav{flex:none;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:1px}.top nav a,.top nav .link-btn{padding:5px 12px;text-align:left}.top nav .link-btn{margin-left:0}.top .who{padding:0 12px}}
