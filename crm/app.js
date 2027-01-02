@@ -374,24 +374,53 @@ async function slim(file) {
     return b && b.size < file.size ? b : file;
   } catch { return file; }
 }
-pages.website = async p => {
+const mins = n => n < 60 ? `${n} min` : num(n / 60) + (n === 60 ? ' hour' : ' hours');
+const readyText = r => { // the time the website team gave, in India time
+  if (!r.ready_at) return 'We will give a time when work starts.';
+  const left = Math.ceil((new Date(r.ready_at) - Date.now()) / 6e4);
+  return left > 0 ? `Ready by about ${iso(r.ready_at) === today() ? '' : d(r.ready_at) + ', '}${tm(r.ready_at)} (in ${mins(left)})` : 'Taking a little longer than planned.';
+};
+const liveRow = r => html`<li><div class="row"><b>#${r.id} ${r.body.replace(/\s+/g, ' ').slice(0, 70)}${r.body.length > 70 ? '…' : ''}</b><span class="pill s-${r.status}">${REQ[r.status]}</span></div>
+  ${r.status === 'question' ? html`<p class="small">We need your answer to go on. Please write it as a new message.</p>` : html`<progress max="100" value="${r.status === 'done' ? 100 : r.progress}" aria-label="Progress of #${r.id}"></progress>
+  <div class="row small muted"><span>${r.status === 'done' ? 'Finished' : r.step || (r.status === 'new' ? 'Received, waiting to start' : 'Working on it')}</span><span>${r.status === 'done' ? '100%' : html`${r.progress}% · ${readyText(r)}`}</span></div>`}</li>`;
+let liveTimer, liveWas = {}; // what the screen shows now: { id: status and reply }
+const liveKey = r => r.status + r.reply;
+const liveList = rows => { const open = rows.filter(r => r.status !== 'done' || r.id in liveWas).sort((a, b) => a.id - b.id); return open.length > 0 && html`<h2>Work in progress</h2><ul>${open.map(liveRow)}</ul>`; };
+// asks every 10 seconds while the chat is on screen; never touches the message box, so nothing being typed or attached is lost
+async function liveTick() {
+  const box = document.getElementById('live'); if (!box) return clearInterval(liveTimer);
+  if (document.hidden) return;
+  try {
+    const ids = Object.keys(liveWas), data = await run(sb.from('site_requests').select('id,status,progress,step,ready_at,body,reply').or('status.neq.done' + (ids.length ? `,id.in.(${ids})` : '')).limit(100));
+    if (data.some(r => liveKey(r) !== liveWas[r.id]) && !route()[1].team) {                     // a new reply or status: redraw the messages above too
+      const t = await pages.website({}, true); if (box.isConnected) main.querySelector('.thread').innerHTML = t.s;
+    }
+    if (!box.isConnected) return;
+    for (const r of data) liveWas[r.id] = liveKey(r);
+    box.innerHTML = show(liveList(data));
+  } catch (e) { console.warn(e); }                                                              // no internet: keep what is shown, try again in 10 seconds
+}
+pages.website = async (p, threadOnly) => {
   if (!admin()) return ['Website changes', html`<div class="card"><p>Only admins can open this page.</p></div>`];
-  // shortcut: newest 100 messages, no paging and no live refresh; add them if the chat gets that busy
+  // shortcut: newest 100 messages, no paging; add it if the chat gets that busy
   const rows = await run(sb.from('site_requests').select('*').order('id', { ascending: false }).limit(100));
   const filesOf = r => [...(r.photo ? [{ path: r.photo, name: 'Photo' }] : []), ...(r.files || [])], isPic = x => !!PHOTO[extOf(x.path)];
   const pics = rows.flatMap(filesOf).filter(isPic).map(x => x.path), links = {};
   for (let i = 0; i < pics.length; i += 200) for (const x of await run(sb.storage.from('site-photos').createSignedUrls(pics.slice(i, i + 200), 3600))) links[x.path] = x.signedUrl;
   const shown = x => isPic(x) && links[x.path] ? html`<a href="${links[x.path]}" target="_blank" rel="noopener" title="${x.name}"><img src="${links[x.path]}" alt="${x.name}" loading="lazy"></a>`
     : html`<button type="button" class="link-btn" data-click="openDoc" data-box="site-photos" data-path="${x.path}" data-name="${x.name.split('/').pop()}">${x.name}</button>`;
-  picked = [];
-  return ['Website changes', html`<h1>Website changes</h1><p class="muted">Tell us what to change on the website, one change per message. Say which page it is on. Replies appear under your message.</p>
-  <section class="card chat"><div class="thread" tabindex="0" role="region" aria-label="Messages">${rows.map(r => html`<article>
+  const thread = html`${rows.map(r => html`<article>
     <div class="msg mine"><b>${nameOf(r.user_id, 'Former employee')}</b> <span class="muted small">#${r.id} · ${dt(r.created_at)}</span><p>${lines(r.body)}</p>
       ${filesOf(r).length > 0 && html`<div class="files${filesOf(r).length > 1 ? ' many' : ''}">${filesOf(r).map(shown)}</div>`}<span class="pill s-${r.status}">${REQ[r.status]}</span></div>
     ${r.reply && html`<div class="msg"><b>Website team</b><p>${lines(r.reply)}</p></div>`}
     ${p.team && html`<form data-act="answerSite" data-id="${r.id}" class="stack"><label>Reply to #${r.id}<textarea name="reply" rows="2" maxlength="3000">${r.reply}</textarea></label>
       <div class="row"><select name="status" aria-label="Status of #${r.id}">${options(Object.entries(REQ), r.status)}</select><button class="btn ghost">Save reply</button></div></form>`}</article>`)}
-    ${!rows.length && html`<p class="muted">No messages yet.</p>`}</div>
+    ${!rows.length && html`<p class="muted">No messages yet.</p>`}`;
+  if (threadOnly) return thread;
+  picked = []; liveWas = Object.fromEntries(rows.filter(r => r.status !== 'done').map(r => [r.id, liveKey(r)])); clearInterval(liveTimer); liveTimer = setInterval(liveTick, 1e4);
+  return ['Website changes', html`<h1>Website changes</h1><p class="muted">Tell us what to change on the website, one change per message. Say which page it is on. Replies appear under your message.</p>
+  <section class="card chat"><div class="thread" tabindex="0" role="region" aria-label="Messages">${thread}</div>
+  <div id="live" class="live">${liveList(rows)}</div>
   <form data-act="askSite" class="stack"><label>Your message<textarea name="body" rows="3" maxlength="3000" required placeholder="Example: On the Contact page, change the phone number to…"></textarea></label>
     <div class="drop"><div class="actions"><button type="button" class="btn ghost" data-click="addFiles">Add files</button>${'webkitdirectory' in HTMLInputElement.prototype && html`<button type="button" class="btn ghost" data-click="addFiles" data-folder="1">Add a folder</button>`}</div>
       <p class="muted small">Add as many files and folders as you need, one after another, or drag several folders here together. Up to ${MAXFILES} files in one message, 25 MB each.</p><div id="picked" class="picked"></div></div>

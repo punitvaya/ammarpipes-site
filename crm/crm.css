@@ -121,6 +121,9 @@ code{background:#eee;padding:1px 6px;border-radius:6px}
 .msg .s-new{background:#fff}.s-working{background:#fff4e0;color:#995c00}.s-question{background:#f3e9ff;color:#6b2fb3}.s-done{background:#e5f8ea;color:#1a7f37}
 .msg .files{margin-bottom:8px}.msg .files .link-btn{display:block;text-align:left;padding:3px 0}
 .msg .files.many{display:flex;flex-wrap:wrap;gap:8px}.msg .files.many img{width:96px;height:96px;object-fit:cover;margin:0;background:#fff}.msg .files.many .link-btn{flex:1 0 100%}
+.live ul{list-style:none;margin:0 0 18px;padding:0;display:flex;flex-direction:column;gap:12px}.live li{border:1px solid var(--line);border-radius:12px;padding:12px 14px}.live p{margin:6px 0 0}.live b{overflow-wrap:anywhere;flex:1 1 200px}
+.live progress{display:block;width:100%;height:10px;margin:10px 0 8px;appearance:none;-webkit-appearance:none;border:0;border-radius:99px;overflow:hidden;background:#e8e8ed}
+.live progress::-webkit-progress-bar{background:#e8e8ed}.live progress::-webkit-progress-value{background:var(--teal);border-radius:99px;transition:width .6s ease-out}.live progress::-moz-progress-bar{background:var(--teal);border-radius:99px}
 .drop{border:1.5px dashed var(--line);border-radius:12px;padding:14px}.drop p{margin:10px 0 0}
 .picked ul{list-style:none;margin:6px 0 0;padding:0;max-height:180px;overflow-y:auto;overflow-wrap:anywhere;font-size:.88rem}.picked li{padding:5px 0;border-bottom:1px solid #eee}
 .busy{opacity:.55;pointer-events:none}
