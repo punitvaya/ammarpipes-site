@@ -34,6 +34,7 @@ const addMonths = (m, n) => { const x = new Date(m + '-01T00:00:00Z'); x.setUTCM
 const sunday = day => new Date(day + 'T00:00:00Z').getUTCDay() === 0;
 const range = (a, b) => { const o = []; for (let x = a; x <= b; x = addDays(x, 1)) o.push(x); return o; };
 const hrs = (a, b) => { if (!a || !b) return '—'; const m = Math.max(0, Math.round((new Date(b) - new Date(a)) / 6e4)); return Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm'; };
+const inr = n => '₹' + Number(n).toLocaleString('en-IN');
 const num = n => String(Math.round(n * 10) / 10);
 const daysLabel = n => num(+n) + (+n === 1 ? ' day' : ' days');
 const pill = s => html`<span class="pill s-${s.toLowerCase().replace(/ /g, '-')}">${s}</span>`;
@@ -99,10 +100,13 @@ pages.dashboard = async () => {
     admin() ? run(sb.from('leaves').select('id', { count: 'exact', head: true }).eq('status', 'pending')) : 0,
     admin() ? run(sb.from('attendance').select('user_id').eq('day', t)) : []]);
   const pipe = Object.fromEntries(counts.map(c => [c.status, c.n])), max = Math.max(1, ...Object.values(pipe));
+  const worth = Object.fromEntries(counts.map(c => [c.status, c.total]));
+  const money = [['Quotation sent', 'Quoted'], ['Negotiation', 'In negotiation'], ['Won', 'Won'], ['Lost', 'Lost']];
   const stats = [['New leads', pipe.New || 0, url('leads', { status: 'New' })], ['Follow-ups due', fuDue, url('leads', { due: 1 })], ['My open tasks', tasks.count, url('tasks', { who: 'me' })], ['Won this month', won, url('leads', { status: 'Won' })]];
   if (admin()) stats.push(['Leave requests', pend, '#/leave'], ['Checked in today', inToday.filter(a => team().some(p => p[0] === a.user_id)).length + ' / ' + team().length, '#/attendance']);
   return ['Dashboard', html`<h1>Hello, ${me.name.split(' ')[0]}</h1>${card}
   <div class="stats">${stats.map(([l, n, h]) => html`<a class="stat" href="${h}"><b>${n}</b><span>${l}</span></a>`)}</div>
+  <h2>Order value</h2><div class="stats money">${money.map(([s, l]) => html`<a class="stat" href="${url('leads', { status: s })}"><b>${inr(worth[s] || 0)}</b><span>${l} · ${pipe[s] || 0} lead${pipe[s] === 1 ? '' : 's'}</span></a>`)}</div>
   <div class="cols"><section class="card"><h2>Follow-ups (next 2 days)</h2>${!due.length && html`<p class="muted">Nothing due.</p>`}
     <ul class="list">${due.map(l => html`<li><a href="${url('lead', { id: l.id })}">${l.name}</a> <span class="muted">${l.company}</span><span class="right ${l.follow_up < t ? 'late' : ''}">${d(l.follow_up)}</span></li>`)}</ul>
     <h2>My tasks</h2>${!tasks.data.length && html`<p class="muted">No open tasks.</p>`}
@@ -140,11 +144,12 @@ pages.leads = async p => {
     <select name="status" aria-label="Status">${options([['', 'All statuses'], ['open', 'All open'], ...STATUSES], p.status)}</select>
     <select name="owner" aria-label="Owner">${options([['', 'Anyone'], ['me', 'Mine'], ['none', 'Unassigned'], ...(admin() ? team() : [])], p.owner)}</select>
     <select name="source" aria-label="Source">${options([['', 'Any source'], ...SOURCES], p.source)}</select><button class="btn ghost">Filter</button> <a href="#/leads">Clear</a></form>
-  <div class="table"><table><thead><tr><th>Lead</th><th>Phone</th><th>Requirement</th><th>Status</th><th>Owner</th><th>Follow-up</th><th>Added</th></tr></thead><tbody>
+  <div class="table"><table><thead><tr><th>Lead</th><th>Phone</th><th>Requirement</th><th>Value</th><th>Status</th><th>Owner</th><th>Follow-up</th><th>Added</th></tr></thead><tbody>
     ${rows.map(l => html`<tr><td><a href="${url('lead', { id: l.id })}"><b>${l.name}</b></a><br><span class="muted">${[l.company, l.city].filter(Boolean).join(' · ')}</span></td>
-      <td>${l.phone ? html`<a href="tel:${l.phone.replace(/[^0-9+]/g, '')}">${l.phone}</a>` : '—'}</td><td>${l.service || '—'}<br><span class="muted">${l.source}</span></td><td>${pill(l.status)}</td>
+      <td>${l.phone ? html`<a href="tel:${l.phone.replace(/[^0-9+]/g, '')}">${l.phone}</a>` : '—'}</td><td>${l.service || '—'}<br><span class="muted">${l.source}</span></td><td>${l.value ? inr(l.value) : '—'}</td><td>${pill(l.status)}${l.status === 'Lost' && l.lost_reason && html`<br><span class="muted">${l.lost_reason}</span>`}</td>
       <td>${nameOf(l.assigned_to, 'Unassigned')}</td><td class="${l.follow_up && l.follow_up < t && OPEN.includes(l.status) ? 'late' : ''}">${d(l.follow_up)}</td><td>${d(l.created_at)}</td></tr>`)}
-    ${!rows.length && html`<tr><td colspan="7" class="muted">No leads match.</td></tr>`}</tbody></table></div>
+    ${!rows.length && html`<tr><td colspan="8" class="muted">No leads match.</td></tr>`}</tbody></table></div>
+  <p><b>Total value: ${inr(rows.reduce((a, l) => a + l.value, 0))}</b></p>
   <p class="muted small">${rows.length} lead${rows.length === 1 ? '' : 's'} shown${rows.length === 300 ? ' (newest 300 — narrow the filters to see older ones)' : ''}.</p>`];
 };
 
@@ -161,6 +166,7 @@ pages.lead = async p => {
   <div class="cols"><section class="card"><h2>Details</h2><form data-act="saveLead" data-id="${l.id}" class="grid">
     ${f('Name *', 'name', 100, ' required')}${f('Company', 'company', 120)}${f('Phone', 'phone', 20)}${f('Email', 'email', 120, ' type="email"')}${f('City', 'city', 60)}${f('Requirement', 'service', 120, ' list="svc"')}
     <label>Status<select name="status">${options(STATUSES, l.status)}</select></label><label>Source<select name="source">${options(SOURCES, l.source)}</select></label>
+    <label class="full lost">Remark: why was the order lost?<textarea name="lost_reason" rows="2" maxlength="500" placeholder="Example: price too high, went with another supplier">${l.lost_reason}</textarea></label>
     ${f('Approx. value (₹)', 'value', 12, ' inputmode="numeric"')}${f('Follow-up date', 'follow_up', 10, ' type="date"')}
     <label class="full">Assigned to<select name="assigned_to">${ownerOptions(l.assigned_to)}</select></label>
     <label class="full">Enquiry / details<textarea name="message" rows="5" maxlength="3000">${l.message}</textarea></label><div class="full"><button class="btn">Save changes</button></div></form>
@@ -335,7 +341,7 @@ const acts = {
   async addLead(f) { const [l] = await run(sb.from('leads').insert(leadFields(f)).select('id')); location.hash = url('lead', { id: l.id }); return 'Lead added.'; },
   async saveLead(f, id) {
     // giving up a lead is allowed, but an employee can't see leads that belong to others, so no row comes back in rare races
-    need(await run(sb.from('leads').update({ ...leadFields(f), status: f.status }).eq('id', id).select('id'))); return 'Lead saved.'; },
+    need(await run(sb.from('leads').update({ ...leadFields(f), status: f.status, lost_reason: f.lost_reason }).eq('id', id).select('id'))); return 'Lead saved.'; },
   async deleteLead(f, id) { need(await run(sb.from('leads').delete().eq('id', id).select('id'))); location.hash = '#/leads'; return 'Lead deleted.'; },
   async addNote(f, id) { await run(sb.from('lead_notes').insert({ lead_id: id, body: f.body })); return 'Note added.'; },
   async addTask(f) { await run(sb.from('tasks').insert({ title: f.title, details: f.details, due: f.due || null, assigned_to: f.assigned_to || me.id })); return 'Task added.'; },
@@ -371,8 +377,8 @@ const acts = {
 const clicks = {
   async exportLeads() {
     const p = route()[1], rows = await all(() => leadQuery(p));
-    csv(`ammar-pipes-leads-${today()}.csv`, [['ID', 'Added', 'Name', 'Company', 'Phone', 'Email', 'City', 'Requirement', 'Source', 'Status', 'Value (INR)', 'Owner', 'Follow-up', 'Details'],
-      ...rows.map(l => [l.id, dt(l.created_at), l.name, l.company, l.phone, l.email, l.city, l.service, l.source, l.status, l.value, nameOf(l.assigned_to, ''), l.follow_up, l.message])]);
+    csv(`ammar-pipes-leads-${today()}.csv`, [['ID', 'Added', 'Name', 'Company', 'Phone', 'Email', 'City', 'Requirement', 'Source', 'Status', 'Lost remark', 'Value (INR)', 'Owner', 'Follow-up', 'Details'],
+      ...rows.map(l => [l.id, dt(l.created_at), l.name, l.company, l.phone, l.email, l.city, l.service, l.source, l.status, l.lost_reason, l.value, nameOf(l.assigned_to, ''), l.follow_up, l.message])]);
   },
   async exportMonth(b) {
     const M = await monthData(b.dataset.m), t = today(), out = [['Employee', 'Date', 'Status', 'Check-in', 'Check-out', 'Hours', 'Place', 'Note']];

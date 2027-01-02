@@ -60,6 +60,9 @@ details.edit form{margin-top:10px;min-width:220px}
 .stat{background:#fff;border-radius:var(--r);padding:18px;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.05);transition:transform .15s ease-out}
 .stat:hover{text-decoration:none;transform:translateY(-2px)}
 .stat b{display:block;font-size:2rem;letter-spacing:-.03em;line-height:1.1}.stat span{color:var(--ink-2);font-size:.88rem}
+.money .stat b{font-size:clamp(1.05rem,2vw,1.45rem)}
+/* the lost remark shows only while the status is Lost */
+form:not(:has(option[value=Lost]:checked)) .lost{display:none}
 .list{list-style:none;padding:0;margin:0 0 10px}.list li{padding:9px 0;border-bottom:1px solid #eee;display:flex;gap:8px;flex-wrap:wrap;align-items:baseline}
 .list li.post{display:block}
 .list li.ann{background:#fff6ef;margin:4px -10px;padding:10px;border-radius:10px;border:0}
