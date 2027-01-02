@@ -23,7 +23,7 @@ if('IntersectionObserver' in window){
 var x=d.querySelector('.x3d');
 if(x){var cv=x.querySelector('.seq'),g=cv.getContext('2d'),N=+x.dataset.frames,st=innerWidth<700?2:1,im=[],cur=0,want=N,busy=0,tk=0;
   function load(){if(busy)return;busy=1;for(var i=1;i<=N;i+=st)(function(i){var m=new Image();m.decoding='async';
-    m.onload=function(){im[i]=m;paint()};m.src='/assets/pushfit/'+i+'.webp?v=2'})(i)}
+    m.onload=function(){im[i]=m;paint()};m.src='/assets/pushfit/'+i+'.webp?v=3'})(i)}
   function paint(){var i=want;while(i>0&&!im[i])i--;if(!i){i=want;while(i<=N&&!im[i])i++}
     if(!im[i]||i===cur)return;cur=i;g.clearRect(0,0,1280,720);g.drawImage(im[i],0,0);x.classList.add('ready')}
   function upd(){tk=0;var r=x.getBoundingClientRect();if(r.top<innerHeight*2.5&&r.bottom>-innerHeight)load();if(r.bottom<0||r.top>innerHeight)return;
