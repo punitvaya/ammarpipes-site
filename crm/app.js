@@ -6,6 +6,7 @@ if (window.top !== window.self) { document.body.textContent = 'Open the CRM in i
 
 const STATUSES = ['New', 'Contacted', 'Site visit', 'Quotation sent', 'Negotiation', 'Won', 'Lost'];
 const OPEN = STATUSES.slice(0, 5);
+const PSTATUSES = ['Not started', 'In progress', 'On hold', 'Completed', 'Cancelled'];
 const SOURCES = ['Website', 'Phone', 'WhatsApp', 'Email', 'Referral', 'Exhibition', 'Walk-in', 'Other'];
 const SERVICES = ['Compressed Air Aluminium Piping', 'High Pressure Weld Free Piping', 'Argon, CO2 & Gas Pipeline', 'SS Pipeline for Pharma', 'PPR Pipeline', 'MS & GI Pipeline', 'Copper Pipeline', 'Fire Hydrant Piping', 'PEB Structure', 'Other'];
 const PLACES = ['Office', 'Site', 'Work from home'];
@@ -59,6 +60,7 @@ const count = f => run(f(sb.from('leads').select('id', { count: 'exact', head: t
 const friendly = e => {
   if (e.code === 'P0001') return e.message;                             // our own messages from the database
   if (e.code === '42501') return 'You are not allowed to do that.';
+  if (/"projects_check"/.test(e.message)) return 'The finish date is before the start date.';
   if (e.code === '23514' || e.code === '22P02' || e.code === '22001') return 'One of the values is not valid. Please check and try again.';
   if (/fetch|network/i.test(e.message || '')) return 'No connection to the server. Check your internet and try again.';
   return 'Something went wrong. Please try again.';
@@ -71,7 +73,7 @@ async function adminCall(body) {
 }
 
 /* ---------- pages ---------- */
-const NAV = [['dashboard', 'Dashboard'], ['leads', 'Leads'], ['tasks', 'Tasks'], ['updates', 'Updates'], ['attendance', 'Attendance'], ['leave', 'Leave'], ['team', 'Team'], ['website', 'Website changes'], ['account', 'My account']];
+const NAV = [['dashboard', 'Dashboard'], ['leads', 'Leads'], ['projects', 'Projects'], ['tasks', 'Tasks'], ['updates', 'Updates'], ['attendance', 'Attendance'], ['leave', 'Leave'], ['team', 'Team'], ['website', 'Website changes'], ['account', 'My account']];
 const pages = {};
 
 function attCard(a, lv) {
@@ -161,7 +163,7 @@ pages.lead = async p => {
   const f = (label, name, max, extra = '') => html`<label>${label}<input name="${name}" maxlength="${max}" value="${l[name] || ''}"${new Raw(extra)}></label>`;
   return [l.name, html`<p><a href="#/leads">‹ All leads</a></p><div class="head"><h1>${l.name} ${pill(l.status)}</h1><div class="actions">
     ${l.phone && html`<a class="btn ghost" href="tel:${l.phone.replace(/[^0-9+]/g, '')}">Call</a> <a class="btn ghost" href="https://wa.me/${wa}" target="_blank" rel="noopener">WhatsApp</a>`}
-    ${l.email && html`<a class="btn ghost" href="mailto:${l.email}">Email</a>`}</div></div>
+    ${l.email && html`<a class="btn ghost" href="mailto:${l.email}">Email</a>`} <a class="btn ghost" href="${url('projects', { lead: l.id })}">Make a project</a></div></div>
   <p class="muted">Added ${dt(l.created_at)} · Source: ${l.source} · Last change ${dt(l.updated_at)}</p>
   <div class="cols"><section class="card"><h2>Details</h2><form data-act="saveLead" data-id="${l.id}" class="grid">
     ${f('Name *', 'name', 100, ' required')}${f('Company', 'company', 120)}${f('Phone', 'phone', 20)}${f('Email', 'email', 120, ' type="email"')}${f('City', 'city', 60)}${f('Requirement', 'service', 120, ' list="svc"')}
@@ -174,6 +176,42 @@ pages.lead = async p => {
     ${admin() && html`<details class="danger"><summary>Delete this lead</summary><form data-act="deleteLead" data-id="${l.id}"><label class="check"><input type="checkbox" required> Yes, delete this lead and its notes for good</label><button class="btn red">Delete lead</button></form></details>`}</section>
   <section class="card"><h2>Activity</h2><form data-act="addNote" data-id="${l.id}" class="stack"><textarea name="body" rows="3" maxlength="3000" required aria-label="Note" placeholder="Call notes, site visit, quote sent…"></textarea><button class="btn">Add note</button></form>
     <ul class="timeline">${notes.map(n => html`<li><b>${n.user_id ? nameOf(n.user_id, 'Former employee') : 'Website'}</b> <span class="muted">${dt(n.created_at)}</span><br>${lines(n.body)}</li>`)}</ul></section></div>`];
+};
+
+const projectFields = (x, owner) => { const f = (label, name, max, extra = '') => html`<label>${label}<input name="${name}" maxlength="${max}" value="${x[name] || ''}"${new Raw(extra)}></label>`;
+  return html`${f('Project name *', 'name', 160, ' required')}${f('Client / company', 'client', 120)}${f('Contact person', 'contact', 100)}${f('Phone', 'phone', 20, ' inputmode="tel"')}
+    ${f('Site / city', 'site', 160)}${f('Type of work', 'service', 120, ' list="svc"')}${f('Project value (₹)', 'value', 12, ' inputmode="numeric"')}${f('Order / PO number', 'order_no', 60)}
+    <label>Status<select name="status">${options(PSTATUSES, x.status)}</select></label><label>Handled by<select name="assigned_to">${ownerOptions(owner)}</select></label>
+    ${f('Start date', 'start_date', 10, ' type="date"')}${f('Finish date', 'end_date', 10, ' type="date"')}
+    <label class="full">Project details<textarea name="details" maxlength="5000" rows="5" placeholder="Scope, pipe sizes, materials, progress, payments…">${x.details}</textarea></label><datalist id="svc">${options(SERVICES)}</datalist>`; };
+function projectQuery(p) {
+  let q = sb.from('projects').select('*').order('id', { ascending: false });
+  const s = (p.q || '').replace(/["\\%*]/g, ' ').trim();
+  if (s) q = q.or(['name', 'client', 'contact', 'site', 'order_no'].map(c => `${c}.ilike."%${s}%"`).join(','));
+  return PSTATUSES.includes(p.status) ? q.eq('status', p.status) : q;
+}
+pages.projects = async p => {
+  // shortcut: shows the newest 300 matches, no paging, like the leads list
+  const [rows, l] = await Promise.all([run(projectQuery(p).limit(300)), p.lead ? run(sb.from('leads').select('*').eq('id', +p.lead || 0).maybeSingle()) : null]), t = today();
+  const fill = l ? { name: [l.company || l.name, l.service].filter(Boolean).join(' - '), client: l.company || l.name, contact: l.name, phone: l.phone, site: l.city, service: l.service, value: l.value, details: l.message } : {};
+  return ['Projects', html`<div class="head"><h1>Projects</h1><div class="actions">${admin() && html`<button class="btn ghost" data-click="exportProjects">Export CSV</button>`}</div></div>
+  <details class="card add"${(l || !rows.length) && new Raw(' open')}><summary>+ Add a project</summary><form data-act="addProject" data-id="${l?.id}" class="grid">${projectFields(fill, l?.assigned_to)}<div class="full"><button class="btn">Add project</button></div></form></details>
+  <form class="filters" data-go="projects"><input type="search" name="q" placeholder="Search project, client, site, PO number" aria-label="Search projects" value="${p.q}">
+    <select name="status" aria-label="Status">${options([['', 'All statuses'], ...PSTATUSES], p.status)}</select><button class="btn ghost">Filter</button> <a href="#/projects">Clear</a></form>
+  <div class="table"><table><thead><tr><th>Project</th><th>Type of work</th><th>Value</th><th>Status</th><th>Handled by</th><th>Start</th><th>Finish</th></tr></thead><tbody>
+    ${rows.map(x => html`<tr><td><a href="${url('project', { id: x.id })}"><b>${x.name}</b></a><br><span class="muted">${[x.client, x.site].filter(Boolean).join(' · ')}</span></td><td>${x.service || '—'}</td><td>${x.value ? inr(x.value) : '—'}</td><td>${pill(x.status)}</td>
+      <td>${nameOf(x.assigned_to, 'Unassigned')}</td><td>${d(x.start_date)}</td><td class="${x.end_date && x.end_date < t && !['Completed', 'Cancelled'].includes(x.status) ? 'late' : ''}">${d(x.end_date)}</td></tr>`)}
+    ${!rows.length && html`<tr><td colspan="7" class="muted">No projects here yet.</td></tr>`}</tbody></table></div>
+  <p><b>Total value: ${inr(rows.reduce((a, x) => a + x.value, 0))}</b></p>
+  <p class="muted small">${rows.length} project${rows.length === 1 ? '' : 's'} shown${rows.length === 300 ? ' (newest 300 — narrow the filters to see older ones)' : ''}.</p>`];
+};
+pages.project = async p => {
+  const x = await run(sb.from('projects').select('*').eq('id', +p.id || 0).maybeSingle());
+  if (!x) return ['Project not found', html`<div class="card"><h1>Project not found</h1><p>It may have been deleted or given to someone else. <a href="#/projects">Back to projects</a></p></div>`];
+  return [x.name, html`<p><a href="#/projects">‹ All projects</a></p><div class="head"><h1>${x.name} ${pill(x.status)}</h1>${x.lead_id && html`<div class="actions"><a class="btn ghost" href="${url('lead', { id: x.lead_id })}">Open the lead</a></div>`}</div>
+  <p class="muted">Added ${dt(x.created_at)} · Last change ${dt(x.updated_at)}</p>
+  <section class="card"><form data-act="saveProject" data-id="${x.id}" class="grid">${projectFields(x, x.assigned_to)}<div class="full"><button class="btn">Save changes</button></div></form>
+    ${admin() && html`<details class="danger"><summary>Delete this project</summary><form data-act="deleteProject" data-id="${x.id}"><label class="check"><input type="checkbox" required> Yes, delete this project for good</label><button class="btn red">Delete project</button></form></details>`}</section>`];
 };
 
 pages.tasks = async p => {
@@ -326,6 +364,7 @@ function loginPage() {
 /* ---------- actions: each returns a message; `to` moves to another page ---------- */
 const leadFields = f => ({ name: f.name, company: f.company, phone: f.phone, email: f.email, city: f.city, service: f.service, message: f.message, source: f.source,
   value: +(f.value || '').replace(/\D/g, '') || 0, assigned_to: f.assigned_to || null, follow_up: f.follow_up || null });
+const projectRow = f => ({ ...f, value: +(f.value || '').replace(/\D/g, '') || 0, assigned_to: f.assigned_to || null, start_date: f.start_date || null, end_date: f.end_date || null });
 const need = rows => { if (!rows.length) throw { code: 'P0001', message: 'That entry was changed or removed by someone else. Reload and try again.' }; return rows; };
 const acts = {
   async login(f) {
@@ -343,6 +382,9 @@ const acts = {
     // giving up a lead is allowed, but an employee can't see leads that belong to others, so no row comes back in rare races
     need(await run(sb.from('leads').update({ ...leadFields(f), status: f.status, lost_reason: f.lost_reason }).eq('id', id).select('id'))); return 'Lead saved.'; },
   async deleteLead(f, id) { need(await run(sb.from('leads').delete().eq('id', id).select('id'))); location.hash = '#/leads'; return 'Lead deleted.'; },
+  async addProject(f, lead) { const [x] = await run(sb.from('projects').insert({ ...projectRow(f), lead_id: lead || null }).select('id')); location.hash = url('project', { id: x.id }); return 'Project added.'; },
+  async saveProject(f, id) { need(await run(sb.from('projects').update(projectRow(f)).eq('id', id).select('id'))); return 'Project saved.'; },
+  async deleteProject(f, id) { need(await run(sb.from('projects').delete().eq('id', id).select('id'))); location.hash = '#/projects'; return 'Project deleted.'; },
   async addNote(f, id) { await run(sb.from('lead_notes').insert({ lead_id: id, body: f.body })); return 'Note added.'; },
   async addTask(f) { await run(sb.from('tasks').insert({ title: f.title, details: f.details, due: f.due || null, assigned_to: f.assigned_to || me.id })); return 'Task added.'; },
   async task(f, id, v) { const q = sb.from('tasks'); need(await run((v === 'delete' ? q.delete() : q.update({ status: v })).eq('id', id).select('id'))); return ''; },
@@ -380,6 +422,11 @@ const clicks = {
     csv(`ammar-pipes-leads-${today()}.csv`, [['ID', 'Added', 'Name', 'Company', 'Phone', 'Email', 'City', 'Requirement', 'Source', 'Status', 'Lost remark', 'Value (INR)', 'Owner', 'Follow-up', 'Details'],
       ...rows.map(l => [l.id, dt(l.created_at), l.name, l.company, l.phone, l.email, l.city, l.service, l.source, l.status, l.lost_reason, l.value, nameOf(l.assigned_to, ''), l.follow_up, l.message])]);
   },
+  async exportProjects() {
+    const p = route()[1], rows = await all(() => projectQuery(p));
+    csv(`ammar-pipes-projects-${today()}.csv`, [['ID', 'Project', 'Client', 'Contact', 'Phone', 'Site', 'Type of work', 'PO number', 'Value (INR)', 'Status', 'Handled by', 'Start', 'Finish', 'Details'],
+      ...rows.map(x => [x.id, x.name, x.client, x.contact, x.phone, x.site, x.service, x.order_no, x.value, x.status, nameOf(x.assigned_to, ''), x.start_date, x.end_date, x.details])]);
+  },
   async exportMonth(b) {
     const M = await monthData(b.dataset.m), t = today(), out = [['Employee', 'Date', 'Status', 'Check-in', 'Check-out', 'Hours', 'Place', 'Note']];
     for (const x of M.who) for (const day of M.days) { if (day > t) break; const a = M.att[x.id]?.[day], l = M.lv[x.id]?.[day];
@@ -410,7 +457,7 @@ async function render() {
     if (mine !== turn) return;
     if (!me) { bar(); return put('Log in', loginPage()); }
     const [page, params] = route();
-    bar(html`<nav>${NAV.filter(([k]) => !['team', 'website'].includes(k) || admin()).map(([k, l]) => html`<a href="#/${k}"${(k === page || (k === 'leads' && page === 'lead')) && new Raw(' aria-current="page"')}>${l}</a>`)}<button class="link-btn" data-click="logout">Log out</button></nav><span class="who">${me.name}${admin() ? ' · Admin' : ''}</span>`);
+    bar(html`<nav>${NAV.filter(([k]) => !['team', 'website'].includes(k) || admin()).map(([k, l]) => html`<a href="#/${k}"${(k === page || k === page + 's') && new Raw(' aria-current="page"')}>${l}</a>`)}<button class="link-btn" data-click="logout">Log out</button></nav><span class="who">${me.name}${admin() ? ' · Admin' : ''}</span>`);
     const [title, body] = await pages[page](params);
     if (mine !== turn) return;
     put(title, html`${flash && html`<p class="flash" role="status">${flash}</p>`}${body}`); flash = '';
