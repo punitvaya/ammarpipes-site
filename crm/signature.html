@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Email signature · Ammar Pipes</title>
+<link rel="stylesheet" href="crm.css"><link rel="icon" href="../favicon.png">
+<style>#sig table{width:auto}#sig td{border-bottom:0}.sheet{overflow-x:auto;margin:18px 0}ol{padding-left:20px}li{margin-bottom:6px}</style></head>
+<body><main class="wrap" style="max-width:760px">
+<h1>Email signature</h1>
+<div class="card sheet"><div id="sig"><!-- tables and inline styles only: mail programs drop everything else -->
+<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:19px;color:#3a3a3c"><tbody><tr>
+<td style="padding:4px 18px 4px 0;vertical-align:middle;border-right:3px solid #ff7218"><a href="https://www.ammarpipes.com/"><img src="https://www.ammarpipes.com/assets/img/logo.png" width="140" height="50" alt="Ammar Pipes" style="display:block;border:0;width:140px;height:50px"></a></td>
+<td style="padding:4px 0 4px 18px;vertical-align:middle">
+<div style="font-size:18px;line-height:24px;font-weight:bold;color:#007489">Mitaesh Panchal</div>
+<div style="padding-bottom:6px"><b style="color:#c2500a">Director</b> &nbsp;|&nbsp; Ammar Pipes</div>
+<div><b style="color:#007489">M</b>&nbsp; <a href="tel:+919930913133" style="color:#3a3a3c;text-decoration:none">+91 99309 13133</a></div>
+<div style="white-space:nowrap"><b style="color:#007489">E</b>&nbsp; <a href="mailto:mitaesh@ammarpipes.com" style="color:#3a3a3c;text-decoration:none">mitaesh@ammarpipes.com</a></div>
+<div><b style="color:#007489">W</b>&nbsp; <a href="https://www.ammarpipes.com/" style="color:#3a3a3c;text-decoration:none">www.ammarpipes.com</a></div>
+<div><b style="color:#007489">A</b>&nbsp; 97, New Modella Premises Industrial Estate, Padwal Nagar,<br>Wagle Estate, Thane (W) – 400 604, Maharashtra</div>
+<div style="padding-top:6px;font-size:12px"><a href="https://www.linkedin.com/company/ammarpipes/" style="color:#007489;text-decoration:none">LinkedIn</a> &nbsp;·&nbsp; <a href="https://www.instagram.com/ammarpipes/" style="color:#007489;text-decoration:none">Instagram</a> &nbsp;·&nbsp; <a href="https://www.facebook.com/ammarpipes/" style="color:#007489;text-decoration:none">Facebook</a> &nbsp;·&nbsp; <a href="https://wa.me/919930913133" style="color:#007489;text-decoration:none">WhatsApp</a></div>
+</td></tr></tbody></table>
+</div></div>
+<p><button class="btn" id="copy">Copy signature</button> <span id="said" role="status"></span></p>
+<div class="cols"><section class="card"><h2>Gmail</h2><ol><li>Open Gmail on a computer.</li><li>Click the gear, then See all settings.</li><li>Under General, find Signature and click Create new.</li><li>Paste into the box.</li><li>Under Signature defaults, choose it for new emails and replies.</li><li>Click Save Changes at the bottom.</li></ol></section>
+<section class="card"><h2>Outlook</h2><ol><li>Open Settings and search for Signature.</li><li>Click New signature and paste.</li><li>Choose it for new messages and replies.</li><li>Click Save.</li></ol></section></div>
+</main>
+<script>
+document.getElementById('copy').onclick = async () => {
+  const sig = document.getElementById('sig').querySelector('table'), said = document.getElementById('said');
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([sig.outerHTML], { type: 'text/html' }), 'text/plain': new Blob([sig.innerText], { type: 'text/plain' }) })]);
+    said.textContent = 'Copied. Now paste it into your signature box.';
+  } catch { // older browsers: select it, so Ctrl+C works
+    getSelection().selectAllChildren(sig.parentNode);
+    said.textContent = document.execCommand('copy') ? 'Copied. Now paste it into your signature box.' : 'Selected. Press Ctrl+C (Cmd+C on a Mac) to copy it.';
+  }
+};
+</script></body></html>
